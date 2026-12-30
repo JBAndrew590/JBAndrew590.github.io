@@ -1,0 +1,4 @@
+[
+  {"event_id":"P-1","order_id":"O-1","event_type":"payment","amount_idr":8499000,"currency":"IDR","product":"Orbit","occurred_at":"2026-07-01T03:00:00Z","received_at":"2026-07-01T03:00:02Z","payment_id":null,"version":1},
+  {"event_id":"R-1","order_id":"O-1","event_type":"refund","amount_idr":500000,"currency":"IDR","product":"Orbit","occurred_at":"2026-07-03T03:00:00Z","received_at":"2026-07-03T03:00:09Z","payment_id":"P-1","version":1}
+]

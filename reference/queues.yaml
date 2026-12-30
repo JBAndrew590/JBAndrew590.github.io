@@ -1,0 +1,91 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: V-Phone reference queue boundary only. No application or public endpoint.
+Parameters:
+  ConsumerArn:
+    Type: String
+    Default: ''
+    Description: Optional ARN of a preconfigured same-region Lambda with SQS read access and a timeout of at most 15 seconds.
+Conditions:
+  HasConsumer: !Not [!Equals [!Ref ConsumerArn, '']]
+Resources:
+  DeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+  Payments:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 345600
+      VisibilityTimeout: 95
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetters.Arn
+        maxReceiveCount: 5
+  EnforceTLS:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref Payments
+        - !Ref DeadLetters
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource:
+              - !GetAtt Payments.Arn
+              - !GetAtt DeadLetters.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+  Reader:
+    Type: AWS::Lambda::EventSourceMapping
+    Condition: HasConsumer
+    Properties:
+      FunctionName: !Ref ConsumerArn
+      EventSourceArn: !GetAtt Payments.Arn
+      Enabled: false
+      BatchSize: 10
+      MaximumBatchingWindowInSeconds: 5
+      ScalingConfig:
+        MaximumConcurrency: 4
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Investigate rejected deliveries before controlled redrive.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetters.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  QueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Review throughput, consumer errors and throttling.
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt Payments.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 300
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+Outputs:
+  SourceQueueArn:
+    Value: !GetAtt Payments.Arn
+  DeadLetterQueueArn:
+    Value: !GetAtt DeadLetters.Arn

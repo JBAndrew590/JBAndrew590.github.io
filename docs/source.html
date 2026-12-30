@@ -1,0 +1,1021 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V-Phone · Source code</title><link rel="stylesheet" href="style.css">
+<style>h1,h2{font-size:clamp(20px,4vw,30px);overflow-wrap:anywhere;margin:40px 0 15px}pre{overflow:auto;padding:21px;font:14px/1.6 var(--mono);color:#bed6ff}a{color:var(--blue)}.wrap{padding-bottom:40px}.toc{display:flex;flex-wrap:wrap;gap:15px}</style>
+<main class="wrap"><div class="head"><a href="index.html#architecture">← Return to the architecture</a></div><div class="eyebrow">V-Phone</div><h1>Read the implementation</h1><div class="toc"><a href="#ledger">LEDGER</a><a href="#export">EXPORT</a><a href="#sql">SQL</a><a href="#run">RUN</a><a href="#tests">TESTS</a><a href="#infra">INFRA</a></div><section id="ledger"><h2>platform_data/ledger.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;V-Phone. One successful tender per order. Amounts are positive integer IDR.&quot;&quot;&quot;
+import json
+import re
+import sqlite3
+from datetime import datetime, timedelta
+
+PRODUCTS = (&quot;Orbit&quot;, &quot;Lumen&quot;, &quot;Nova&quot;, &quot;Atlas&quot;)
+COLUMNS = (&quot;event_id&quot;, &quot;order_id&quot;, &quot;event_type&quot;, &quot;amount_idr&quot;, &quot;currency&quot;, &quot;product&quot;,
+           &quot;occurred_at&quot;, &quot;payment_id&quot;, &quot;version&quot;)
+SHAPE = set(COLUMNS) | {&quot;received_at&quot;}
+KEY = re.compile(r&quot;[A-Z]-[A-Za-z0-9][A-Za-z0-9-]{0,35}&quot;)
+STAMP = re.compile(r&quot;\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ&quot;)
+RULES = {
+    &quot;schema&quot;: &quot;All contract fields, no extras&quot;,
+    &quot;version&quot;: &quot;Integer schema version 1&quot;,
+    &quot;event_id&quot;: &quot;Stable event identifier&quot;,
+    &quot;order_id&quot;: &quot;Order identifier begins with O-&quot;,
+    &quot;event_type&quot;: &quot;Payment or refund&quot;,
+    &quot;amount_type&quot;: &quot;Whole rupiah, no booleans&quot;,
+    &quot;amount_range&quot;: &quot;Positive, at most one billion IDR&quot;,
+    &quot;currency&quot;: &quot;IDR only&quot;,
+    &quot;product&quot;: &quot;Known product&quot;,
+    &quot;occurred_at&quot;: &quot;Valid UTC event timestamp, seconds, years 2000–2099&quot;,
+    &quot;received_at&quot;: &quot;Valid UTC receipt timestamp, seconds, years 2000–2099&quot;,
+    &quot;clock&quot;: &quot;Receipt no earlier than occurrence&quot;,
+    &quot;payment_reference&quot;: &quot;Only refunds reference a different payment&quot;,
+    &quot;conflict&quot;: &quot;An event key cannot change its economic payload&quot;,
+    &quot;second_payment&quot;: &quot;One tender per order&quot;,
+    &quot;missing_payment&quot;: &quot;Refund requires an existing payment&quot;,
+    &quot;order_mismatch&quot;: &quot;Refund order matches original&quot;,
+    &quot;product_mismatch&quot;: &quot;Refund product matches original&quot;,
+    &quot;refund_clock&quot;: &quot;Refund occurrence follows or equals sale&quot;,
+    &quot;over_refund&quot;: &quot;Total refunds cannot exceed paid amount&quot;,
+}
+SCHEMA = &quot;&quot;&quot;
+CREATE TABLE IF NOT EXISTS events(
+ seq INTEGER PRIMARY KEY, event_id TEXT NOT NULL UNIQUE, order_id TEXT NOT NULL,
+ event_type TEXT NOT NULL, amount_idr INTEGER NOT NULL, currency TEXT NOT NULL,
+ product TEXT NOT NULL, occurred_at TEXT NOT NULL, payment_id TEXT,
+ version INTEGER NOT NULL, received_at TEXT NOT NULL, day TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS balances(
+ payment_id TEXT PRIMARY KEY, order_id TEXT UNIQUE, product TEXT,
+ occurred_at TEXT, remaining INTEGER NOT NULL CHECK(remaining &gt;= 0)
+);
+CREATE TABLE IF NOT EXISTS receipts(
+ id INTEGER PRIMARY KEY, message_id TEXT, event_id TEXT, status TEXT, reason TEXT
+);
+CREATE TABLE IF NOT EXISTS pending(
+ event_id TEXT PRIMARY KEY, economic_fields TEXT NOT NULL, attempts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS raw(
+ receipt INTEGER PRIMARY KEY, payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rejects(
+ receipt INTEGER PRIMARY KEY, payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS exports(
+ name TEXT PRIMARY KEY, high INTEGER NOT NULL, path TEXT NOT NULL
+);
+&quot;&quot;&quot;
+INSERT = &quot;INSERT INTO events (&quot; + &quot;,&quot;.join(COLUMNS) + &quot;,received_at,day) VALUES (?,?,?,?,?,?,?,?,?,?,?)&quot;
+FIND = &quot;SELECT &quot; + &quot;,&quot;.join(COLUMNS) + &quot; FROM events WHERE event_id=?&quot;
+WIB = timedelta(hours=7)
+
+
+def connect(path=&quot;:memory:&quot;):
+    conn = sqlite3.connect(path, timeout=20)
+    conn.execute(&quot;PRAGMA journal_mode=WAL&quot;)
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def is_key(value):
+    return isinstance(value, str) and KEY.fullmatch(value)
+
+
+def validate(e):
+    if not isinstance(e, dict) or e.keys() != SHAPE:
+        return &quot;schema&quot;
+    if type(e[&quot;version&quot;]) is not int or e[&quot;version&quot;] != 1:
+        return &quot;version&quot;
+    if not is_key(e[&quot;event_id&quot;]):
+        return &quot;event_id&quot;
+    if not is_key(e[&quot;order_id&quot;]) or not e[&quot;order_id&quot;].startswith(&quot;O-&quot;):
+        return &quot;order_id&quot;
+    if e[&quot;event_type&quot;] not in (&quot;payment&quot;, &quot;refund&quot;):
+        return &quot;event_type&quot;
+    if type(e[&quot;amount_idr&quot;]) is not int:
+        return &quot;amount_type&quot;
+    if not 0 &lt; e[&quot;amount_idr&quot;] &lt;= 1_000_000_000:
+        return &quot;amount_range&quot;
+    if e[&quot;currency&quot;] != &quot;IDR&quot;:
+        return &quot;currency&quot;
+    if e[&quot;product&quot;] not in PRODUCTS:
+        return &quot;product&quot;
+    for k in (&quot;occurred_at&quot;, &quot;received_at&quot;):
+        v = e[k]
+        if not isinstance(v, str) or not STAMP.fullmatch(v) or not v.startswith(&quot;20&quot;):
+            return k
+        try:
+            datetime.fromisoformat(v)
+        except ValueError:
+            return k
+    if e[&quot;received_at&quot;] &lt; e[&quot;occurred_at&quot;]:
+        return &quot;clock&quot;
+    ref = e[&quot;payment_id&quot;]
+    if e[&quot;event_type&quot;] == &quot;payment&quot;:
+        if ref is not None:
+            return &quot;payment_reference&quot;
+    elif not is_key(ref) or ref == e[&quot;event_id&quot;]:
+        return &quot;payment_reference&quot;
+    return None
+
+
+def apply_event(db, e):
+    &quot;&quot;&quot;Requires a write transaction. A transient database error rolls back the caller.&quot;&quot;&quot;
+    error = validate(e)
+    if error:
+        return &quot;invalid&quot;, error
+    payload = tuple(e[k] for k in COLUMNS)
+    old = db.execute(FIND, (e[&quot;event_id&quot;],)).fetchone()
+    if old:
+        return (&quot;duplicate&quot;, None) if old == payload else (&quot;conflict&quot;, &quot;conflict&quot;)
+    # A refund awaiting a parent must also preserve its original economic fields.
+    pending = db.execute(&quot;SELECT economic_fields FROM pending WHERE event_id=?&quot;,
+                         (e[&quot;event_id&quot;],)).fetchone()
+    if pending and pending[0] != json.dumps(payload):
+        return &quot;conflict&quot;, &quot;conflict&quot;
+    if e[&quot;event_type&quot;] == &quot;payment&quot;:
+        try:
+            db.execute(&quot;INSERT INTO balances VALUES (?,?,?,?,?)&quot;,
+                       (e[&quot;event_id&quot;], e[&quot;order_id&quot;], e[&quot;product&quot;], e[&quot;occurred_at&quot;], e[&quot;amount_idr&quot;]))
+        except sqlite3.IntegrityError:
+            return &quot;invalid&quot;, &quot;second_payment&quot;
+    else:
+        parent = db.execute(&quot;SELECT order_id, product, occurred_at, remaining FROM balances &quot;
+                            &quot;WHERE payment_id=?&quot;, (e[&quot;payment_id&quot;],)).fetchone()
+        if parent is None:
+            db.execute(&quot;INSERT INTO pending VALUES (?,?,1) ON CONFLICT(event_id) &quot;
+                       &quot;DO UPDATE SET attempts=attempts+1&quot;, (e[&quot;event_id&quot;], json.dumps(payload)))
+            return &quot;retriable&quot;, &quot;missing_payment&quot;
+        if pending:
+            db.execute(&quot;DELETE FROM pending WHERE event_id=?&quot;, (e[&quot;event_id&quot;],))
+        if parent[0] != e[&quot;order_id&quot;]:
+            return &quot;invalid&quot;, &quot;order_mismatch&quot;
+        if parent[1] != e[&quot;product&quot;]:
+            return &quot;invalid&quot;, &quot;product_mismatch&quot;
+        if parent[2] &gt; e[&quot;occurred_at&quot;]:
+            return &quot;invalid&quot;, &quot;refund_clock&quot;
+        if parent[3] &lt; e[&quot;amount_idr&quot;]:
+            return &quot;invalid&quot;, &quot;over_refund&quot;
+        db.execute(&quot;UPDATE balances SET remaining=remaining-? WHERE payment_id=?&quot;,
+                   (e[&quot;amount_idr&quot;], e[&quot;payment_id&quot;]))
+    day = (datetime.fromisoformat(e[&quot;occurred_at&quot;]) + WIB).date().isoformat()
+    db.execute(INSERT, (*payload, e[&quot;received_at&quot;], day))
+    return &quot;accepted&quot;, None
+
+
+def ingest(db, deliveries):
+    &quot;&quot;&quot;Serialize writers before reading state. Chunks commit together or roll back.&quot;&quot;&quot;
+    outcomes = []
+    with db:
+        db.execute(&quot;BEGIN IMMEDIATE&quot;)
+        for mid, event in deliveries:
+            before = db.total_changes
+            status, reason = apply_event(db, event)
+            if status == &quot;duplicate&quot; and db.total_changes != before:
+                raise RuntimeError(&quot;A replay modified ledger state&quot;)
+            eid = event.get(&quot;event_id&quot;) if isinstance(event, dict) else None
+            receipt = db.execute(&quot;INSERT INTO receipts(message_id,event_id,status,reason) VALUES (?,?,?,?)&quot;,
+                                 (mid, eid if is_key(eid) else None, status, reason))
+            raw = json.dumps(event, ensure_ascii=True, separators=(&quot;,&quot;, &quot;:&quot;))
+            db.execute(&quot;INSERT INTO raw VALUES (?,?)&quot;, (receipt.lastrowid, raw))
+            if reason:
+                db.execute(&quot;INSERT INTO rejects VALUES (?,?)&quot;, (receipt.lastrowid, raw))
+            outcomes.append((status, reason))
+    return outcomes
+
+
+def batch_response(db, records, fault=None):
+    &quot;&quot;&quot;SQS Standard response contract. Each delivery has its own commit boundary.&quot;&quot;&quot;
+    failures = []
+    for msg in records:
+        mid = msg[&quot;messageId&quot;]
+        try:
+            if fault:
+                fault(mid)
+            try:
+                event = json.loads(msg[&quot;body&quot;])
+            except (ValueError, RecursionError):
+                event = {&quot;malformed_body&quot;: msg[&quot;body&quot;]}
+            status, _ = ingest(db, [(mid, event)])[0]
+            if status == &quot;retriable&quot;:
+                failures.append({&quot;itemIdentifier&quot;: mid})
+        except (sqlite3.OperationalError, TimeoutError):
+            failures.append({&quot;itemIdentifier&quot;: mid})
+    return {&quot;batchItemFailures&quot;: failures}
+
+
+class RetryLab:
+    &quot;&quot;&quot;In-memory queue model. The ledger and rejected inputs live in SQLite.&quot;&quot;&quot;
+    def __init__(self, limit=3):
+        self.limit = limit
+        self.counts = {}
+        self.dead = {}
+
+    def deliver(self, db, messages, fault=None):
+        messages = list(messages)
+        if any(m[&quot;messageId&quot;] in self.dead for m in messages):
+            raise ValueError(&quot;Isolated messages require explicit redrive&quot;)
+        result = batch_response(db, messages, fault)
+        failed = {x[&quot;itemIdentifier&quot;] for x in result[&quot;batchItemFailures&quot;]}
+        for m in messages:
+            key = m[&quot;messageId&quot;]
+            if key in failed:
+                self.counts[key] = self.counts.get(key, 0) + 1
+                if self.counts[key] &gt;= self.limit:
+                    self.dead[key] = m
+            else:
+                self.counts.pop(key, None)
+                self.dead.pop(key, None)
+        return result
+
+    def redrive(self, db):
+        result = batch_response(db, list(self.dead.values()))
+        failed = {x[&quot;itemIdentifier&quot;] for x in result[&quot;batchItemFailures&quot;]}
+        for mid in set(self.dead) - failed:
+            self.dead.pop(mid)
+            self.counts.pop(mid, None)
+        return result
+</code></pre><h2>platform_data/checkout.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;Trusted checkout seam. Store operation IDs are persisted before dispatch.&quot;&quot;&quot;
+from .ledger import validate
+
+
+def from_checkout(*, operation_id, order_id, sku, amount_idr, occurred_at,
+                  received_at, event_type, payment_id=None):
+    event = dict(version=1, event_id=operation_id, order_id=order_id, product=sku,
+                 event_type=event_type, amount_idr=amount_idr, currency=&quot;IDR&quot;,
+                 occurred_at=occurred_at, received_at=received_at, payment_id=payment_id)
+    error = validate(event)
+    if error:
+        raise ValueError(error)
+    return event
+</code></pre></section><section id="export"><h2>platform_data/export.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;Immutable, bounded Parquet parts indexed by an ingestion sequence.&quot;&quot;&quot;
+import os
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+SCHEMA = pa.schema([(&quot;seq&quot;, pa.int64()), (&quot;event_id&quot;, pa.string()), (&quot;order_id&quot;, pa.string()),
+                    (&quot;event_type&quot;, pa.string()), (&quot;amount_idr&quot;, pa.int64()), (&quot;product&quot;, pa.string()),
+                    (&quot;occurred_at&quot;, pa.string()), (&quot;payment_id&quot;, pa.string()), (&quot;day&quot;, pa.string())])
+
+
+def export(db, target, chunk=50000, after_write=None):
+    &quot;&quot;&quot;Single local SQLite writer. Files are visible to readers via committed manifest only.&quot;&quot;&quot;
+    path = Path(target).resolve()
+    path.mkdir(exist_ok=True, parents=True)
+    if chunk &lt; 1:
+        raise ValueError(&quot;chunk must be positive&quot;)
+    total = 0
+    while True:
+        with db:
+            db.execute(&quot;BEGIN IMMEDIATE&quot;)
+            hi, = db.execute(&quot;SELECT COALESCE(MAX(high),0) FROM exports WHERE path=?&quot;, (str(path),)).fetchone()
+            rows = db.execute(&quot;SELECT &quot; + &quot;,&quot;.join(SCHEMA.names) +
+                              &quot; FROM events WHERE seq&gt;? ORDER BY seq LIMIT ?&quot;, (hi, chunk)).fetchall()
+            if not rows:
+                return total
+            new = rows[-1][0]
+            out = path / f&quot;part-{hi+1:09}-{new:09}.parquet&quot;
+            tmp = out.with_suffix(&quot;.tmp&quot;)
+            table = pa.Table.from_arrays(list(zip(*rows)), schema=SCHEMA)
+            pq.write_table(table, tmp, compression=&quot;zstd&quot;)
+            os.replace(tmp, out)
+            if after_write:
+                after_write()
+            if not pq.read_table(out).equals(table):
+                raise ValueError(&quot;Parquet round trip failed&quot;)
+            db.execute(&quot;INSERT INTO exports VALUES (?,?,?)&quot;, (str(out), new, str(path)))
+            total += len(rows)
+</code></pre></section><section id="sql"><h2>platform_data/daily.sql</h2><pre class="panel" tabindex="0"><code>-- One row per Jakarta posting day. Integer gross AOV rounded half up.
+WITH daily AS (
+ SELECT day, COUNT(*) FILTER (WHERE event_type=&#x27;payment&#x27;) AS orders,
+        SUM(CASE WHEN event_type=&#x27;payment&#x27; THEN amount_idr ELSE 0 END) AS gross_idr,
+        SUM(CASE WHEN event_type=&#x27;refund&#x27; THEN amount_idr ELSE 0 END) AS refunds_idr
+ FROM events GROUP BY day
+)
+SELECT *, gross_idr-refunds_idr AS net_idr,
+       (gross_idr + orders/2) / NULLIF(orders, 0) AS aov_idr
+FROM daily ORDER BY day;
+</code></pre><h2>platform_data/analytics.sql</h2><pre class="panel" tabindex="0"><code>-- One row per Jakarta posting day and product. Refunds post on their own day.
+-- AOV uses gross payments. A refund-only group has no defined AOV.
+WITH facts AS (
+ SELECT day, product,
+        CASE WHEN event_type = &#x27;payment&#x27; THEN amount_idr ELSE 0 END AS gross,
+        CASE WHEN event_type = &#x27;refund&#x27; THEN amount_idr ELSE 0 END AS returned,
+        CASE WHEN event_type = &#x27;payment&#x27; THEN 1 ELSE 0 END AS paid
+ FROM events
+)
+SELECT day, product, SUM(paid) AS orders, SUM(gross) AS gross_idr,
+       SUM(returned) AS refunds_idr, SUM(gross) - SUM(returned) AS net_idr,
+       (SUM(gross) + SUM(paid) / 2) / NULLIF(SUM(paid), 0) AS aov_idr
+FROM facts
+GROUP BY day, product
+ORDER BY day, product;
+</code></pre><h2>platform_data/cohorts.sql</h2><pre class="panel" tabindex="0"><code>-- One row per purchase day. Aggregate refunds before joining to avoid fan-out.
+WITH returned AS (
+  SELECT payment_id, SUM(amount_idr) AS total
+  FROM events WHERE event_type = &#x27;refund&#x27; GROUP BY payment_id
+)
+SELECT p.day, COUNT(*) AS orders, SUM(p.amount_idr) AS gross_idr,
+       SUM(COALESCE(r.total, 0)) AS refunds_idr,
+       SUM(p.amount_idr - COALESCE(r.total, 0)) AS net_idr
+FROM events p LEFT JOIN returned r ON p.event_id = r.payment_id
+WHERE p.event_type = &#x27;payment&#x27; GROUP BY p.day ORDER BY p.day;
+</code></pre></section><section id="run"><h2>platform_data/run.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;Reproduce the evidence with python -m platform_data.run --rows 1000000.&quot;&quot;&quot;
+import argparse
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import platform
+import random
+import sqlite3
+import statistics
+from time import perf_counter
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.csv as csv
+import pyarrow.parquet as pq
+
+from .export import export
+from .ledger import connect, ingest, PRODUCTS, RULES
+
+BASE = Path(__file__).parent
+PRICES = (8_499_000, 6_299_000, 4_899_000, 9_999_000)
+SEED = 590
+
+
+def generate(n, control):
+    rng = random.Random(SEED)
+    origin = datetime(2026, 6, 30, 17)
+    for i in range(1, n+1):
+        idx = rng.randrange(len(PRODUCTS))
+        day = int(rng.triangular(0, 28, 18))
+        at = origin + timedelta(days=min(27, day), seconds=rng.randrange(86400))
+        stamp = at.isoformat() + &quot;Z&quot;
+        e = dict(event_id=f&quot;P-{i}&quot;, order_id=f&quot;O-{i}&quot;, event_type=&quot;payment&quot;,
+                 amount_idr=PRICES[idx], currency=&quot;IDR&quot;, product=PRODUCTS[idx],
+                 occurred_at=stamp, received_at=stamp, payment_id=None, version=1)
+        control[&quot;gross&quot;] += PRICES[idx]
+        late = i % 250 == 0
+        if i % 25 == 0:
+            t = (at + timedelta(days=2)).isoformat() + &quot;Z&quot;
+            refund = dict(e, event_type=&quot;refund&quot;, event_id=f&quot;R-{i}&quot;, payment_id=e[&quot;event_id&quot;],
+                          amount_idr=500000, occurred_at=t, received_at=t)
+            control[&quot;returned&quot;] += refund[&quot;amount_idr&quot;]
+            if late:
+                yield f&quot;refund-{i}&quot;, refund
+                e[&quot;received_at&quot;] = (at+timedelta(days=2, seconds=1)).isoformat()+&quot;Z&quot;
+                refund = dict(refund, received_at=(at+timedelta(days=2, seconds=5)).isoformat()+&quot;Z&quot;)
+        yield f&quot;sale-{i}&quot;, e
+        if i % 50 == 0:
+            arrival = datetime.fromisoformat(e[&quot;received_at&quot;][:-1])+timedelta(seconds=3)
+            yield f&quot;again-{i}&quot;, dict(e, received_at=arrival.isoformat()+&quot;Z&quot;)
+        if i % 25 == 0:
+            yield f&quot;refund-{i}&quot;, refund
+        if i % 1000 == 0:
+            bad = dict(e, amount_idr=-1)
+            if i % 2000 == 0:
+                del bad[&quot;currency&quot;]
+            yield f&quot;bad-{i}&quot;, bad
+            yield f&quot;conflict-{i}&quot;, dict(e, amount_idr=100)
+
+
+def report(db, name):
+    cursor = db.execute((BASE/(name+&quot;.sql&quot;)).read_text())
+    columns = [v[0] for v in cursor.description]
+    return [dict(zip(columns, row)) for row in cursor]
+
+
+def reconcile(rows, n, control):
+    expected = [n, control[&quot;gross&quot;], control[&quot;returned&quot;], control[&quot;gross&quot;]-control[&quot;returned&quot;]]
+    actual = [sum(r[k] for r in rows) for k in (&quot;orders&quot;, &quot;gross_idr&quot;, &quot;refunds_idr&quot;, &quot;net_idr&quot;)]
+    if actual != expected:
+        raise RuntimeError(&quot;Independent control mismatch&quot;)
+
+
+def benchmark(parts, root):
+    # Scan an identical projection. Explicit CSV types avoid inference skew.
+    raw = root / &quot;facts.csv&quot;
+    with csv.CSVWriter(raw, pq.read_schema(parts[0])) as writer:
+        for p in parts:
+            writer.write_table(pq.read_table(p))
+    projection = [&quot;product&quot;, &quot;event_type&quot;, &quot;amount_idr&quot;]
+    options = csv.ConvertOptions(include_columns=projection, column_types={
+        &quot;product&quot;: pa.string(), &quot;event_type&quot;: pa.string(), &quot;amount_idr&quot;: pa.int64()})
+    def query(fmt):
+        table = (csv.read_csv(raw, convert_options=options) if fmt == &quot;csv&quot;
+                 else pq.read_table(parts, columns=projection))
+        mask = pc.and_(pc.equal(table[&quot;product&quot;], &quot;Orbit&quot;), pc.equal(table[&quot;event_type&quot;], &quot;payment&quot;))
+        return pc.sum(pc.filter(table[&quot;amount_idr&quot;], mask)).as_py() or 0
+    expected = query(&quot;csv&quot;)
+    if query(&quot;parquet&quot;) != expected:
+        raise RuntimeError(&quot;Warm-up totals differ&quot;)
+    out = {&quot;csv&quot;: {&quot;bytes&quot;: raw.stat().st_size, &quot;ms&quot;: []},
+           &quot;parquet&quot;: {&quot;bytes&quot;: sum(p.stat().st_size for p in parts), &quot;ms&quot;: []}}
+    for i in range(5):
+        for fmt in ((&quot;csv&quot;, &quot;parquet&quot;) if i%2 == 0 else (&quot;parquet&quot;, &quot;csv&quot;)):
+            start = perf_counter()
+            result = query(fmt)
+            elapsed = perf_counter() - start
+            if result != expected:
+                raise RuntimeError(&quot;Query totals differ&quot;)
+            out[fmt][&quot;ms&quot;].append(round(elapsed*1000, 3))
+    for m in out.values():
+        m[&quot;median_ms&quot;] = statistics.median(m[&quot;ms&quot;])
+    out[&quot;equal_results&quot;] = True
+    out[&quot;orbit_payment_sum_idr&quot;] = expected
+    out[&quot;method&quot;] = (&quot;Local PyArrow, one warm-up per format, five alternating timed reads per format. &quot;
+                     &quot;Project product, event_type and amount_idr. Filter Orbit payments in memory and sum IDR. &quot;
+                     &quot;One CSV vs Zstandard Parquet parts. OS caches not cleared. Sizes are stored bytes.&quot;)
+    return out
+
+
+def run(n, root):
+    if n &lt; 1:
+        raise ValueError(&quot;Positive payment count required&quot;)
+    root.mkdir(exist_ok=False, parents=True)
+    pa.set_cpu_count(2)
+    pa.set_io_thread_count(2)
+    db = connect(root / &quot;ledger.sqlite&quot;)
+    control, statuses = Counter(), Counter()
+    batch = []
+    start = perf_counter()
+    for msg in generate(n, control):
+        batch.append(msg)
+        if len(batch) == 5000:
+            statuses.update(x[0] for x in ingest(db, batch))
+            batch.clear()
+    if batch:
+        statuses.update(x[0] for x in ingest(db, batch))
+    seconds = round(perf_counter()-start, 3)
+    print(&quot;Ingest&quot;, seconds, statuses, flush=True)
+    expected = Counter(accepted=n+n//25, duplicate=n//50, invalid=n//1000,
+                       conflict=n//1000, retriable=n//250)
+    if statuses != expected:
+        raise RuntimeError(&quot;Delivery count mismatch&quot;)
+    pending = db.execute(&quot;SELECT COUNT(*) FROM pending&quot;).fetchone()[0]
+    recovered = db.execute(&quot;&quot;&quot;
+      SELECT COUNT(*) FROM receipts r JOIN events e ON e.event_id=r.event_id
+      WHERE r.status=&#x27;retriable&#x27; AND e.received_at &gt; e.occurred_at
+    &quot;&quot;&quot;).fetchone()[0]
+    failures = dict(db.execute(&quot;SELECT reason, COUNT(*) FROM receipts WHERE reason IS NOT NULL GROUP BY reason&quot;))
+    raw_count = db.execute(&quot;SELECT COUNT(*) FROM raw&quot;).fetchone()[0]
+    unique_orders = db.execute(&quot;SELECT COUNT(*) FROM balances&quot;).fetchone()[0]
+    if (pending, recovered, raw_count, unique_orders) != (0, n//250, statuses.total(), n):
+        raise RuntimeError(&quot;Unresolved deliveries or missing payments&quot;)
+    rows, daily, cohorts = (report(db, model) for model in (&quot;analytics&quot;, &quot;daily&quot;, &quot;cohorts&quot;))
+    net = control[&quot;gross&quot;] - control[&quot;returned&quot;]
+    for view in (rows, daily, cohorts):
+        reconcile(view, n, control)
+    if db.execute(&quot;SELECT SUM(remaining) FROM balances&quot;).fetchone()[0] != net:
+        raise RuntimeError(&quot;Balance mismatch&quot;)
+    duplicates, = db.execute(&quot;SELECT COUNT(*) - COUNT(DISTINCT event_id) FROM events&quot;).fetchone()
+    count = export(db, root/&quot;curated&quot;)
+    replay = export(db, root/&quot;curated&quot;)
+    if count != statuses[&quot;accepted&quot;] or replay != 0 or duplicates != 0:
+        raise RuntimeError(&quot;Unexpected export or repeated business key&quot;)
+    parts = [Path(r[0]) for r in db.execute(&quot;SELECT name FROM exports ORDER BY high&quot;)]
+    db.close()
+    result = dict(run_utc=datetime.now(timezone.utc).isoformat(timespec=&quot;seconds&quot;),
+                  environment=dict(python=platform.python_version(), pyarrow=pa.__version__,
+                                   sqlite=sqlite3.sqlite_version, machine=platform.machine(),
+                                   os=platform.system(), arrow_threads=2),
+                  seed=SEED, payments=unique_orders, refunds=statuses[&quot;accepted&quot;]-unique_orders,
+                  config=dict(batch=5000, export_chunk=50000, timezone=&quot;Asia/Jakarta&quot;,
+                              prices_idr=dict(zip(PRODUCTS, PRICES)), refund_every=25, refund_idr=500000,
+                              replay_every=50, early_refund_every=250, invalid_and_conflict_every=1000,
+                              missing_currency_every=2000, days=28, peak_day_offset=18),
+                  failures=failures, pending=pending, recovered=recovered, out_of_order=statuses[&quot;retriable&quot;],
+                  raw_count=raw_count, daily=daily, cohorts=cohorts, arrivals=statuses.total(), statuses=dict(statuses),
+                  duplicate_facts=duplicates, duplicate_economic_effects=duplicates, controls=dict(control), gross_idr=control[&quot;gross&quot;], refunds_idr=control[&quot;returned&quot;],
+                  net_idr=net, generation_and_ingest_seconds=seconds, check_count=len(RULES),
+                  exported=count, unchanged_export=replay, parts=len(parts),
+                  benchmark=benchmark(parts, root), daily_product=rows)
+    if result[&quot;benchmark&quot;][&quot;orbit_payment_sum_idr&quot;] != sum(r[&quot;gross_idr&quot;] for r in rows if r[&quot;product&quot;]==&quot;Orbit&quot;):
+        raise RuntimeError(&quot;Benchmark SQL mismatch&quot;)
+    (root/&quot;results.json&quot;).write_text(json.dumps(result, indent=2)+&quot;\n&quot;)
+    print(json.dumps({k: v for k, v in result.items() if k not in {&quot;daily_product&quot;,&quot;daily&quot;,&quot;cohorts&quot;}}, indent=2))
+    return result
+
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(&quot;--rows&quot;, type=int, default=10000)
+    parser.add_argument(&quot;--out&quot;, type=Path, default=Path(&quot;runs/smoke&quot;))
+    args = parser.parse_args()
+    run(args.rows, args.out)
+</code></pre></section><section id="tests"><h2>tests/test_pipeline.py</h2><pre class="panel" tabindex="0"><code>import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import pyarrow.parquet as pq
+from platform_data.ledger import RULES, RetryLab, batch_response, connect, ingest
+from platform_data.export import export
+
+BASE = Path(__file__).resolve().parents[1]
+PAY, REF = json.loads((BASE/&quot;docs/example.json&quot;).read_text())
+
+
+def envelope(mid, event):
+    return {&quot;messageId&quot;: mid, &quot;body&quot;: json.dumps(event)}
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.db = connect(self.path/&quot;test.sqlite&quot;)
+        self.addCleanup(self.db.close)
+
+    def send(self, *items):
+        return ingest(self.db, [(str(i), item) for i, item in enumerate(items)])
+
+    def balance(self):
+        return self.db.execute(&quot;SELECT SUM(remaining) FROM balances&quot;).fetchone()[0]
+
+    def sql(self, name):
+        return self.db.execute((BASE/&quot;platform_data&quot;/(name+&quot;.sql&quot;)).read_text()).fetchall()
+
+    def test_sale_once(self):
+        self.send(PAY)
+        self.assertEqual(self.balance(), 8_499_000)
+
+    def test_announcement_example(self):
+        results = self.send(PAY, PAY, PAY, REF, REF)
+        self.assertEqual([s for s, r in results], [&quot;accepted&quot;,&quot;duplicate&quot;,&quot;duplicate&quot;,&quot;accepted&quot;,&quot;duplicate&quot;])
+        self.assertEqual(self.balance(), 7_999_000)
+
+    def test_replay_other_receipt_time(self):
+        self.send(PAY)
+        self.assertEqual(self.send(dict(PAY, received_at=REF[&quot;received_at&quot;]))[0][0], &quot;duplicate&quot;)
+
+    def test_early_arrival_recovery(self):
+        self.send(REF, PAY, REF)
+        self.assertEqual(self.balance(), 7_999_000)
+
+    def test_exact_full_refund(self):
+        self.send(PAY, dict(REF, amount_idr=PAY[&quot;amount_idr&quot;]))
+        self.assertEqual(self.balance(), 0)
+
+    def test_cumulative_over_refund(self):
+        self.send(PAY, REF)
+        self.assertEqual(self.send(dict(REF, event_id=&quot;R-2&quot;, amount_idr=8_000_000))[0][1], &quot;over_refund&quot;)
+        self.assertEqual(self.balance(), 7_999_000)
+
+    def test_before_commit_crash(self):
+        def broken():
+            yield &quot;a&quot;, PAY
+            raise TimeoutError
+        with self.assertRaises(TimeoutError):
+            ingest(self.db, broken())
+        self.assertIsNone(self.balance())
+        self.assertEqual(self.send(PAY)[0][0], &quot;accepted&quot;)
+
+    def test_after_commit_before_ack(self):
+        self.send(PAY)
+        new_db = connect(self.path/&quot;test.sqlite&quot;)
+        try:
+            self.assertEqual(ingest(new_db, [(&quot;new-id&quot;,PAY)])[0][0], &quot;duplicate&quot;)
+        finally:
+            new_db.close()
+        self.assertEqual(self.balance(), PAY[&quot;amount_idr&quot;])
+
+    def race(self, events):
+        def task(e):
+            db = connect(self.path/&quot;test.sqlite&quot;)
+            try:
+                return ingest(db, [(&quot;m&quot;,e)])[0][0]
+            finally:
+                db.close()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(task, events))
+
+    def test_concurrent_replays(self):
+        result = self.race([PAY]*8)
+        self.assertEqual(result.count(&quot;duplicate&quot;), 7)
+        self.assertEqual(self.balance(), 8_499_000)
+
+    def test_concurrent_refunds(self):
+        self.send(PAY)
+        result = self.race([dict(REF, amount_idr=5_000_000, event_id=f&quot;R-{i}&quot;) for i in range(4)])
+        self.assertEqual(result.count(&quot;invalid&quot;), 3)
+        self.assertEqual(self.balance(), 3_499_000)
+
+    def test_malformed_is_quarantined(self):
+        self.assertEqual(batch_response(self.db, [{&quot;messageId&quot;:&quot;a&quot;, &quot;body&quot;:&quot;oops&quot;}]), {&quot;batchItemFailures&quot;:[]})
+        self.assertIn(&quot;oops&quot;, self.db.execute(&quot;SELECT payload FROM rejects&quot;).fetchone()[0])
+
+    def test_retry_only_failed_id(self):
+        def fault(mid):
+            if mid == &quot;b&quot;:
+                raise TimeoutError
+        result = batch_response(self.db, [envelope(&quot;a&quot;,PAY), envelope(&quot;b&quot;,REF)], fault)
+        self.assertEqual(result, {&quot;batchItemFailures&quot;:[{&quot;itemIdentifier&quot;:&quot;b&quot;}]})
+        self.assertEqual(self.balance(), 8_499_000)
+
+    def test_unhandled_error_propagates(self):
+        with self.assertRaises(ValueError):
+            batch_response(self.db, [envelope(&quot;a&quot;,PAY)], lambda _: int(&quot;error&quot;))
+
+    def test_dead_letter_redrive(self):
+        q = RetryLab()
+        for _ in range(3):
+            q.deliver(self.db, [envelope(&quot;lost&quot;, REF)])
+        self.assertEqual(list(q.dead), [&quot;lost&quot;])
+        self.send(PAY)
+        q.redrive(self.db)
+        q.redrive(self.db)
+        self.assertFalse(q.dead)
+        self.assertEqual(self.balance(), 7_999_000)
+
+    def test_wib_midnight(self):
+        self.send(dict(PAY, occurred_at=&quot;2026-06-30T17:00:00Z&quot;))
+        self.assertEqual(self.sql(&quot;analytics&quot;)[0][0], &quot;2026-07-01&quot;)
+
+    def test_two_refunds_one_sale(self):
+        self.send(PAY, REF, dict(REF, event_id=&quot;R-2&quot;))
+        self.assertEqual(self.sql(&quot;cohorts&quot;), [(&quot;2026-07-01&quot;,1,8_499_000,1_000_000,7_499_000)])
+        self.assertEqual(self.sql(&quot;analytics&quot;)[1][-2:], (-1_000_000,None))
+
+    def test_zero_changes_export(self):
+        self.send(PAY)
+        self.assertEqual(export(self.db,self.path),1)
+        self.assertEqual(export(self.db,self.path),0)
+
+    def test_late_older_event(self):
+        self.send(PAY, REF)
+        export(self.db,self.path)
+        self.send(dict(PAY, order_id=&quot;O-2&quot;, event_id=&quot;P-2&quot;, received_at=&quot;2026-07-04T19:00:00Z&quot;))
+        self.assertEqual(export(self.db,self.path),1)
+        self.assertEqual(self.sql(&quot;analytics&quot;)[0][2],2)
+        self.assertEqual(pq.read_table([str(p) for p in self.path.glob(&quot;*.parquet&quot;)]).num_rows,3)
+
+    def test_crashed_export_is_replayable(self):
+        self.send(PAY, REF)
+        def crash():
+            raise OSError
+        with self.assertRaises(OSError):
+            export(self.db, self.path, after_write=crash)
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM exports&quot;).fetchone()[0],0)
+        self.assertEqual(export(self.db, self.path),2)
+        self.assertEqual(len(list(self.path.glob(&quot;*.parquet&quot;))),1)
+
+    def test_rejects_do_not_enter_analytics(self):
+        self.send(dict(PAY, amount_idr=-1), dict(PAY, amount_idr=True))
+        self.assertEqual(self.sql(&quot;analytics&quot;),[])
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM rejects&quot;).fetchone()[0],2)
+
+
+    def test_unchanged_ingestion(self):
+        from collections import Counter
+        from platform_data.run import generate
+        inputs = list(generate(250, Counter()))
+        ingest(self.db, inputs)
+        before = self.balance()
+        self.assertTrue(all(s == &quot;duplicate&quot; for s, _ in ingest(self.db, inputs)))
+        self.assertEqual(self.balance(), before)
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM events&quot;).fetchone(), (260,))
+
+    def test_status_contract(self):
+        results = self.send(REF, PAY, PAY, REF, REF, dict(PAY, amount_idr=2),
+                            dict(REF, event_id=&quot;R-2&quot;, amount_idr=8_000_000))
+        self.assertEqual([x[0] for x in results],
+                         [&quot;retriable&quot;,&quot;accepted&quot;,&quot;duplicate&quot;,&quot;accepted&quot;,&quot;duplicate&quot;,&quot;conflict&quot;,&quot;invalid&quot;])
+        self.assertEqual(self.balance(), 7_999_000)
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM raw&quot;).fetchone(), (7,))
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM pending&quot;).fetchone(), (0,))
+
+    def test_pending_key_cannot_change(self):
+        self.send(REF, PAY)
+        self.assertEqual(self.send(dict(REF, amount_idr=12))[0][0], &quot;conflict&quot;)
+        self.assertEqual(self.send(REF)[0][0], &quot;accepted&quot;)
+        self.assertEqual(self.balance(), 7_999_000)
+
+    def test_sibling_survives_redrive(self):
+        q = RetryLab()
+        good = envelope(&quot;m1&quot;, PAY)
+        bad = envelope(&quot;m2&quot;, dict(PAY, order_id=&quot;O-2&quot;, event_id=&quot;P-2&quot;, amount_idr=900))
+        calls = []
+        def broken(mid):
+            calls.append(mid)
+            if mid == &quot;m2&quot;:
+                raise TimeoutError
+        for batch in [[good,bad], [bad], [bad]]:
+            response = q.deliver(self.db, batch, broken)
+            self.assertEqual(response[&quot;batchItemFailures&quot;], [{&quot;itemIdentifier&quot;:&quot;m2&quot;}])
+        self.assertEqual(calls, [&quot;m1&quot;,&quot;m2&quot;,&quot;m2&quot;,&quot;m2&quot;])
+        self.assertEqual(self.balance(), 8_499_000)
+        with self.assertRaises(ValueError):
+            q.deliver(self.db, [bad])
+        q.redrive(self.db)
+        q.redrive(self.db)
+        self.assertEqual(self.balance(), 8_499_900)
+        self.assertFalse(q.dead)
+
+    def test_unhandled_batch_redelivers_committed_sibling(self):
+        messages = [envelope(&quot;m1&quot;,PAY), envelope(&quot;m2&quot;,REF)]
+        def fatal(mid):
+            if mid == &quot;m2&quot;:
+                raise RuntimeError
+        with self.assertRaises(RuntimeError):
+            batch_response(self.db, messages, fatal)
+        self.assertEqual(self.balance(), 8_499_000)
+        self.assertEqual(batch_response(self.db, messages)[&quot;batchItemFailures&quot;], [])
+        self.assertEqual(self.balance(), 7_999_000)
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM receipts WHERE status=&#x27;duplicate&#x27;&quot;).fetchone(), (1,))
+
+    def test_orphan_stays_isolated_without_parent(self):
+        q = RetryLab()
+        for _ in range(3):
+            q.deliver(self.db, [envelope(&quot;orphan&quot;,REF)])
+        q.redrive(self.db)
+        self.assertIn(&quot;orphan&quot;, q.dead)
+        self.assertEqual(self.db.execute(&quot;SELECT attempts FROM pending&quot;).fetchone(), (4,))
+        self.assertIsNone(self.balance())
+
+    def test_checkpoint_survives_interrupted_second_part(self):
+        self.send(PAY)
+        self.assertEqual(export(self.db, self.path), 1)
+        self.send(REF)
+        def crash():
+            raise OSError
+        with self.assertRaises(OSError):
+            export(self.db, self.path, after_write=crash)
+        path, high = self.db.execute(&quot;SELECT name, high FROM exports&quot;).fetchone()
+        self.assertEqual((pq.read_table(path).num_rows, high), (1,1))
+        self.assertEqual(export(self.db, self.path),1)
+        self.assertEqual(export(self.db, self.path),0)
+        self.assertEqual(self.db.execute(&quot;SELECT high FROM exports ORDER BY high&quot;).fetchall(),[(1,),(2,)])
+
+    def test_corrupt_part_never_advances(self):
+        self.send(PAY)
+        def corrupt():
+            next(self.path.glob(&quot;*.parquet&quot;)).write_bytes(b&quot;broken&quot;)
+        with self.assertRaises((OSError, ValueError)):
+            export(self.db, self.path, after_write=corrupt)
+        self.assertEqual(self.db.execute(&quot;SELECT COUNT(*) FROM exports&quot;).fetchone(), (0,))
+        self.assertEqual(export(self.db, self.path),1)
+
+    def test_late_refund_revises_reporting_dates(self):
+        self.send(PAY)
+        export(self.db, self.path)
+        self.send(dict(REF, received_at=&quot;2026-08-04T12:00:00Z&quot;))
+        self.assertEqual(export(self.db, self.path),1)
+        self.assertEqual(self.sql(&quot;daily&quot;), [
+            (&quot;2026-07-01&quot;,1,8499000,0,8499000,8499000),
+            (&quot;2026-07-03&quot;,0,0,500000,-500000,None)])
+        self.assertEqual(self.sql(&quot;cohorts&quot;)[0][-1],7999000)
+
+    def test_sql_fanout_rejected(self):
+        from platform_data.run import reconcile
+        self.send(PAY, REF, dict(REF,event_id=&quot;R-2&quot;))
+        cursor = self.db.execute(&quot;&quot;&quot;
+            SELECT COUNT(*) orders, SUM(p.amount_idr) gross_idr,
+            SUM(r.amount_idr) refunds_idr, SUM(p.amount_idr-r.amount_idr) net_idr
+            FROM events p JOIN events r ON p.event_id=r.payment_id&quot;&quot;&quot;)
+        wrong = dict(zip((col[0] for col in cursor.description), cursor.fetchone()))
+        self.assertEqual(wrong[&quot;gross_idr&quot;],16998000)
+        with self.assertRaises(RuntimeError):
+            reconcile([wrong],1,{&quot;gross&quot;:8499000,&quot;returned&quot;:1000000})
+
+    def test_immutable_business_key_across_transport_retries(self):
+        from platform_data.checkout import from_checkout
+        def adapt(t):
+            return from_checkout(operation_id=&quot;P-1&quot;, order_id=&quot;O-1&quot;, sku=&quot;Orbit&quot;,
+                                 amount_idr=8499000, occurred_at=PAY[&quot;occurred_at&quot;],
+                                 received_at=t, event_type=&quot;payment&quot;)
+        original = adapt(PAY[&quot;received_at&quot;])
+        self.assertEqual(original,PAY)
+        self.assertEqual(ingest(self.db,[(&quot;d1&quot;,original),(&quot;d2&quot;,adapt(REF[&quot;received_at&quot;]))]),
+                         [(&quot;accepted&quot;,None),(&quot;duplicate&quot;,None)])
+
+    def test_simultaneous_changed_amount(self):
+        self.assertCountEqual(self.race([PAY, dict(PAY,amount_idr=123)]), [&quot;accepted&quot;,&quot;conflict&quot;])
+        self.assertIn(self.balance(), (123,8499000))
+
+    def test_integer_average_rounds_half_up(self):
+        self.send(PAY, dict(PAY,amount_idr=8499001,event_id=&quot;P-2&quot;,order_id=&quot;O-2&quot;))
+        self.assertEqual(self.sql(&quot;daily&quot;)[0][-1],8499001)
+
+    def test_utc_date_straddles_jakarta_midnight(self):
+        self.send(dict(PAY,occurred_at=&quot;2026-06-30T16:59:59Z&quot;),
+                  dict(PAY,occurred_at=&quot;2026-06-30T17:00:00Z&quot;,event_id=&quot;P-2&quot;,order_id=&quot;O-2&quot;))
+        self.assertEqual([x[0] for x in self.sql(&quot;daily&quot;)], [&quot;2026-06-30&quot;,&quot;2026-07-01&quot;])
+
+    def test_unique_index_stops_bypass(self):
+        import sqlite3
+        self.send(PAY)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(&quot;&quot;&quot;INSERT INTO events SELECT seq+1,event_id,order_id,event_type,
+                amount_idr,currency,product,occurred_at,payment_id,version,received_at,day FROM events&quot;&quot;&quot;)
+
+
+# Every named contract rule must have its own negative fixture.
+CASES = {
+    &quot;schema&quot;: ([], {}),
+    &quot;version&quot;: ([], dict(PAY,version=2)),
+    &quot;event_id&quot;: ([], dict(PAY,event_id=[])),
+    &quot;order_id&quot;: ([], dict(PAY,order_id=&quot;Z-9&quot;)),
+    &quot;event_type&quot;: ([], dict(PAY,event_type=&quot;sale&quot;)),
+    &quot;amount_type&quot;: ([], dict(PAY,amount_idr=True)),
+    &quot;amount_range&quot;: ([], dict(PAY,amount_idr=0)),
+    &quot;currency&quot;: ([], dict(PAY,currency=&quot;USD&quot;)),
+    &quot;product&quot;: ([], dict(PAY,product=&quot;unknown&quot;)),
+    &quot;occurred_at&quot;: ([], dict(PAY,occurred_at=&quot;2026-02-30T08:00:00Z&quot;)),
+    &quot;received_at&quot;: ([], dict(PAY,received_at=&quot;local&quot;)),
+    &quot;clock&quot;: ([], dict(PAY,received_at=&quot;2026-06-20T00:00:00Z&quot;)),
+    &quot;payment_reference&quot;: ([], dict(REF,payment_id=None)),
+    &quot;conflict&quot;: ([PAY], dict(PAY,amount_idr=1)),
+    &quot;second_payment&quot;: ([PAY], dict(PAY,event_id=&quot;P-2&quot;)),
+    &quot;missing_payment&quot;: ([], REF),
+    &quot;order_mismatch&quot;: ([PAY], dict(REF,order_id=&quot;O-2&quot;)),
+    &quot;product_mismatch&quot;: ([PAY], dict(REF,product=&quot;Nova&quot;)),
+    &quot;refund_clock&quot;: ([PAY], dict(REF,occurred_at=&quot;2026-05-01T03:00:00Z&quot;)),
+    &quot;over_refund&quot;: ([PAY], dict(REF,amount_idr=8_499_001))
+}
+
+
+def case(rule):
+    def test(self):
+        initial, bad = CASES[rule]
+        self.send(*initial)
+        before = self.balance()
+        self.assertEqual(self.send(bad)[0][1],rule)
+        self.assertEqual(self.balance(),before)
+    return test
+
+
+for key in RULES:
+    setattr(Pipeline, &quot;test_rule_&quot;+key, case(key))
+</code></pre></section><section id="infra"><h2>reference/queues.yaml</h2><pre class="panel" tabindex="0"><code>AWSTemplateFormatVersion: &#x27;2010-09-09&#x27;
+Description: V-Phone reference queue boundary only. No application or public endpoint.
+Parameters:
+  ConsumerArn:
+    Type: String
+    Default: &#x27;&#x27;
+    Description: Optional ARN of a preconfigured same-region Lambda with SQS read access and a timeout of at most 15 seconds.
+Conditions:
+  HasConsumer: !Not [!Equals [!Ref ConsumerArn, &#x27;&#x27;]]
+Resources:
+  DeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+  Payments:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 345600
+      VisibilityTimeout: 95
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetters.Arn
+        maxReceiveCount: 5
+  EnforceTLS:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref Payments
+        - !Ref DeadLetters
+      PolicyDocument:
+        Version: &#x27;2012-10-17&#x27;
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: &#x27;*&#x27;
+            Action: sqs:*
+            Resource:
+              - !GetAtt Payments.Arn
+              - !GetAtt DeadLetters.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: &#x27;false&#x27;
+  Reader:
+    Type: AWS::Lambda::EventSourceMapping
+    Condition: HasConsumer
+    Properties:
+      FunctionName: !Ref ConsumerArn
+      EventSourceArn: !GetAtt Payments.Arn
+      Enabled: false
+      BatchSize: 10
+      MaximumBatchingWindowInSeconds: 5
+      ScalingConfig:
+        MaximumConcurrency: 4
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Investigate rejected deliveries before controlled redrive.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetters.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+  QueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Review throughput, consumer errors and throttling.
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt Payments.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 300
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+Outputs:
+  SourceQueueArn:
+    Value: !GetAtt Payments.Arn
+  DeadLetterQueueArn:
+    Value: !GetAtt DeadLetters.Arn
+</code></pre><h2>reference/storage.yaml</h2><pre class="panel" tabindex="0"><code>AWSTemplateFormatVersion: &#x27;2010-09-09&#x27;
+Description: Private V-Phone object store and two unattached data access policies.
+Resources:
+  Data:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: RemoveExpiredTestResults
+            Prefix: results/
+            Status: Enabled
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+  Transport:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Data
+      PolicyDocument:
+        Version: &#x27;2012-10-17&#x27;
+        Statement:
+          - Effect: Deny
+            Principal: &#x27;*&#x27;
+            Action: s3:*
+            Resource: [!GetAtt Data.Arn, !Sub &#x27;${Data.Arn}/*&#x27;]
+            Condition:
+              Bool:
+                aws:SecureTransport: &#x27;false&#x27;
+  PublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Outbox worker only. Write and verify accepted objects.
+      PolicyDocument:
+        Version: &#x27;2012-10-17&#x27;
+        Statement:
+          - Effect: Allow
+            Action: [s3:PutObject, s3:GetObject]
+            Resource: !Sub &#x27;${Data.Arn}/accepted/v1/*&#x27;
+  QueryPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Reporting role only. Read approved Parquet files.
+      PolicyDocument:
+        Version: &#x27;2012-10-17&#x27;
+        Statement:
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt Data.Arn
+            Condition:
+              StringLike:
+                s3:prefix: [&#x27;curated/*&#x27;]
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub &#x27;${Data.Arn}/curated/*&#x27;
+Outputs:
+  BucketArn:
+    Value: !GetAtt Data.Arn
+  PublisherAccess:
+    Value: !Ref PublisherPolicy
+  ReportReadAccess:
+    Value: !Ref QueryPolicy
+</code></pre></section></main></html>

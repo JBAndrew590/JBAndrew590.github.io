@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jonathan Benito Andrew | Cloud &amp; Data Engineering | Résumé</title>
+<link rel="stylesheet" href="style.css">
+<style>
+@page{size:A4;margin:16mm 17mm}
+:root{color-scheme:light}
+body{background:white;color:#12223f;max-width:740px;margin:auto;padding:30px 24px;font:15px/1.55 Inter,Arial,sans-serif}
+nav{display:flex;position:static;background:white;padding:0 0 32px;border:none;flex-direction:row;gap:20px;flex-wrap:wrap}
+a{color:#164dc4;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px}
+h1{font-size:clamp(32px,5.8vw,46px);line-height:1.08;margin:0 0 7px}
+h2{font:700 14px/1.4 Inter,sans-serif;letter-spacing:1.6px;text-transform:uppercase;color:#154bc0;border-top:1px solid #b7c6dd;padding-top:16px;margin:24px 0 13px}
+h3{font-size:21px;letter-spacing:-.025em}
+p,h3+p,li{color:#273951;margin:6px 0;max-width:none;font:inherit}
+strong{color:#12223f}
+.role{font:700 21px/1.4 Space,Arial,sans-serif;color:#164dc4}
+ul{padding-left:20px;margin:10px 0}li::marker{color:#185bd2}
+@media print{body{padding:0;font-size:10.5pt}nav{display:none}h1{font-size:33pt}h2{margin-top:18px;padding-top:13px}a{text-decoration:none}}
+</style>
+</head>
+<body><nav aria-label="Résumé"><a href="index.html#about">← Portfolio</a><a href="Jonathan_Benito_Andrew.pdf" download>Download PDF</a></nav>
+<main>
+<h1>Jonathan Benito Andrew</h1>
+<p class="role">Cloud &amp; Data Engineering</p>
+<p><a href="https://github.com/JBAndrew590">github.com/JBAndrew590</a></p>
+<p>Computer science student seeking an internship or junior role in cloud and data engineering. I use Python and SQL to test whether sales reports stay accurate under retries, failures and late refunds.</p>
+<h2>Featured project</h2>
+<h3>V-Phone · Payment analytics</h3>
+<p>Python, SQLite, SQL, PyArrow, Parquet, JavaScript and Playwright</p>
+<ul>
+<li>Built a transaction ledger for a synthetic phone store. Kept event IDs separate from delivery IDs and enforced refund limits during concurrent writes.</li>
+<li>Processed 1,066,000 attempts locally. Recorded one million sales and 40,000 refunds, ignored 20,000 replays and isolated 2,000 invalid or conflicting deliveries. Recovered all 4,000 refunds that arrived before their payments.</li>
+<li>Reconciled daily sales and order cohorts against generator totals and stored balances. Verified that a second export wrote zero new facts.</li>
+<li>Tested 20 named rules, crash recovery and retry behavior. Built an interactive simulation that lets a reviewer trace each delivery and isolate a failed message.</li>
+<li>Compared identical aggregations across five warm reads per format. Local median times were 41.226 ms for Parquet and 101.939 ms for CSV.</li>
+</ul>
+<h2>Additional projects</h2>
+<h3><a href="https://github.com/JBAndrew590/reliefgrid">ReliefGrid</a></h3>
+<p>Used PostgreSQL and PostGIS to model emergency inventory. Wrote a benchmark to compare query plans for nearby stock, expiration dates and urgent requests.</p>
+<h3><a href="https://github.com/JBAndrew590/AI-Mechanical-3D-Generator">Mechanical modeling bridge</a></h3>
+<p>Used a Python client to create 33 editable components in Blender and check the resulting assembly’s object count.</p>
+<h2>Cloud study</h2>
+<p>Preparing for AWS Certified Data Engineer – Associate. Designed a proposed SQS, Lambda, DynamoDB and S3 pipeline with retry handling and reconciliation. Validated CloudFormation templates locally. No cloud deployment is claimed.</p>
+</main></body></html>

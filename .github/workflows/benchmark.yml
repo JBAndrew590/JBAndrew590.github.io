@@ -1,0 +1,28 @@
+name: Reproduce million-payment run
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m platform_data.run --rows 1000000 --out runs/full
+      - run: |
+          python - <<'PY'
+          import json
+          def read(file):
+              with open(file) as source:
+                  return json.load(source)
+          new, old = read("runs/full/results.json"), read("docs/results.json")
+          for key in ("payments","refunds","arrivals","statuses","gross_idr","net_idr","daily_product","daily","cohorts","failures","recovered","pending","duplicate_facts","exported","unchanged_export"):
+              assert new[key] == old[key], key
+          PY
