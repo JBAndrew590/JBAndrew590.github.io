@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.sqlite*
+*.parquet
+*.csv
+*.tfstate*
+.terraform/
+runs/
+*.tmp
+.DS_Store
