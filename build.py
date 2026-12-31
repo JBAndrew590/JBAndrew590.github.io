@@ -26,17 +26,48 @@ for fmt in ("csv", "parquet"):
         raise RuntimeError("Invalid timing summary")
 (SITE/"evidence.js").write_text("window.evidence="+json.dumps(evidence,separators=(",",":"))+
                                  ";\nwindow.fixture="+json.dumps(example,separators=(",",":"))+";\n")
-header="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>V-Phone · Source code</title><link rel="stylesheet" href="style.css">
-<style>h1,h2{font-size:clamp(20px,4vw,30px);overflow-wrap:anywhere;margin:40px 0 15px}pre{overflow:auto;padding:21px;font:14px/1.6 var(--mono);color:#bed6ff}a{color:var(--blue)}.wrap{padding-bottom:40px}.toc{display:flex;flex-wrap:wrap;gap:15px}</style>
-<main class="wrap"><div class="head"><a href="index.html#architecture">← Return to the architecture</a></div><div class="eyebrow">V-Phone</div><h1>Read the implementation</h1>"""
+# The receipt is an illustration of the same two fixtures used in the lab.
+if (example[0]["amount_idr"], example[1]["amount_idr"], example[1]["payment_id"]) != (
+        8499000, 500000, example[0]["event_id"]):
+    raise RuntimeError("Update the V-Phone receipt and comparison before changing the fixture.")
+
+header="""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V-Phone · Source code</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=2">
+</head>
+<body class="reader">
+<main class="wrap">
+<div class="head"><a class="textlink" href="index.html#architecture">← Back to the portfolio</a></div>
+<div class="eyebrow">V-Phone &nbsp; / &nbsp; Source code</div>
+<h1>Inside the pipeline</h1>
+<p class="desc">Start with the ledger, then follow a payment through the export and the two revenue reports.</p>
+"""
 files={"ledger":["platform_data/ledger.py","platform_data/checkout.py"],"export":["platform_data/export.py"],
        "sql":["platform_data/daily.sql","platform_data/analytics.sql","platform_data/cohorts.sql"],"run":["platform_data/run.py"],
        "tests":["tests/test_pipeline.py"],"infra":[p.relative_to(ROOT).as_posix() for p in sorted((ROOT/"reference").glob("*.yaml"))]}
-body='<div class="toc">'+''.join(f'<a href="#{k}">{k.upper()}</a>' for k in files)+'</div>'
+labels = {
+    "ledger": ("Ledger", "How does a payment change the balance exactly once?"),
+    "export": ("Export", "Which rows are safe to export?"),
+    "sql": ("SQL", "When does a refund appear in each report?"),
+    "run": ("Benchmark", "How can I reproduce the numbers?"),
+    "tests": ("Tests", "What happens when a request fails or repeats?"),
+    "infra": ("AWS design", "Which proposed resources have local templates?"),
+}
+toc = "".join(f'<a href="#{key}">{name}</a>' for key, (name, _) in labels.items())
+body = f'<nav class="toc" aria-label="Source sections">{toc}</nav>'
 for key, paths in files.items():
-    body+=f'<section id="{key}">'
-    for p in paths:
-        body+=f'<h2>{p}</h2><pre class="panel" tabindex="0"><code>{escape((ROOT/p).read_text())}</code></pre>'
-    body+='</section>'
-(SITE/"source.html").write_text(header+body+'</main></html>\n')
+    name, question = labels[key]
+    body += f'<section id="{key}"><h2>{question}</h2>'
+    for path in paths:
+        code = escape((ROOT/path).read_text())
+        href = f"https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/{path}"
+        body += (f'<div class="panel"><div class="row"><h3>{path}</h3>'
+                 f'<a href="{href}" aria-label="View {path} on GitHub">GitHub ↗</a></div>'
+                 f'<pre tabindex="0" aria-label="{path}"><code>{code}</code></pre></div>')
+    body += '</section>'
+(SITE/"source.html").write_text(header+body+'</main></body></html>\n')

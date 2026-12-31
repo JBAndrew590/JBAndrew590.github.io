@@ -99,9 +99,10 @@ with sync_playwright() as p:
         assert page.evaluate("window.shifts")<0.02
         page.keyboard.press("Tab")
         assert page.locator(".skip:focus-visible").count()==1
-        if width<=700:
+        if width<=740:
             click("#menu")
             assert page.locator("#nav").is_visible()
+            assert page.locator('#nav a[href="#work"]:focus').count()
             page.keyboard.press("Escape")
             assert not page.locator("#nav").is_visible() and page.locator("#menu:focus").count()
             click("#menu")
@@ -114,6 +115,8 @@ with sync_playwright() as p:
         eq("#total","Rp 8,499,000")
         eq("#arrivals","3")
         eq("#replays","2")
+        eq("#naive","Rp 25,497,000")
+        eq("#difference","Overstated by Rp 16,998,000")
         click("#refund")
         click("#refund")
         eq("#total","Rp 7,999,000")
@@ -124,6 +127,8 @@ with sync_playwright() as p:
         eq("#total","Rp 7,999,000")
         eq("#accepted","2")
         eq("#arrivals","7")
+        eq("#naive","Rp 24,497,000")
+        eq("#difference","Overstated by Rp 16,498,000")
         assert "Conflict" in page.locator("#log").inner_text()
         assert len(set(page.locator("#log td:first-child").all_text_contents()))==7
         click("#fail")
@@ -140,11 +145,42 @@ with sync_playwright() as p:
         click("#resetDemo")
         eq("#total","Rp 8,499,000")
         eq("#arrivals","1")
+        # The shortcut reuses the ledger and fills only missing steps.
+        for mode in ("fresh","refund-first"):
+            if mode=="refund-first":
+                click("#refund")
+                click("#pay")
+            click("#example")
+            eq("#total","Rp 7,999,000")
+            eq("#naive","Rp 24,997,000")
+            eq("#arrivals","4")
+            eq("#accepted","2")
+            eq("#replays","2")
+            assert page.locator("#trail").get_attribute("open") is not None
+            assert page.locator("#example").is_disabled()
+            assert page.locator("#total:focus").count()
+            click("#resetDemo")
+            assert page.locator("#example").is_enabled()
+        click("#refund")
+        click("#refund")
+        eq("#difference","Understated by Rp 500,000")
+        click("#resetDemo")
+        eq("#difference","")
+        eq("#fastPayments",f'{summary["payments"]:,}')
+        eq("#fastRecovered",f'{summary["recovered"]:,}')
+        eq("#fastReplays",f'{summary["statuses"]["duplicate"]:,}')
         for prod in ["Orbit","Lumen","Nova","Atlas",""]:
             page.select_option("#product",prod)
             assert page.locator("#daily tr").count()==28
             num=sum(v["orders"] for v in summary["daily_product"] if not prod or v["product"]==prod)
             assert page.locator("#chartSub").inner_text().startswith(f"{num:,} orders")
+            page.locator("#day").press("Home")
+            day=next(r for r in summary["daily_product" if prod else "daily"]
+                     if r["day"]=="2026-07-01" and (not prod or r["product"]==prod))
+            eq("#dateLabel",f'Jul 1 · {day["orders"]:,} orders')
+            eq("#dayValue",f'Gross Rp {day["gross_idr"]:,}')
+            page.locator("#day").press("End")
+            assert page.locator("#chart div.selected:last-child").count()==1
         for mode in ("cloud","local"):
             click("#"+mode)
             for stage in page.locator("#stages button").all():

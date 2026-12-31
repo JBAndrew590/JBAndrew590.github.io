@@ -103,3 +103,28 @@
     el(g,'text',{x:tx,y:ty-13,fill:'#6ea5ff','font-family':'Mono, monospace','font-size':'11'}).textContent='/ '+i
   }
 })()
+
+// Static, deterministic light paths behind the illustrated order receipt.
+;(() => {
+  const waves=document.getElementById('waves')
+  const ns='http://www.w3.org/2000/svg'
+  function trace(d,color,width,opacity){
+    const path=document.createElementNS(ns,'path')
+    path.setAttribute('d',d)
+    path.setAttribute('stroke','url(#'+color+')')
+    path.setAttribute('stroke-width',width)
+    path.setAttribute('opacity',opacity)
+    waves.append(path)
+  }
+  for(let i=0;i<=80;i++){
+    const t=i/80
+    const opacity=.16+.47*Math.pow(1-t,5)
+    const d='M0 '+(400-100*t)+' C260 '+(422+190*t)+' 309 '+(645-228*t)+' 556 '+(355+12*t)+' S852 '+(135+195*t)+' 1000 '+(198-120*t)
+    trace(d,'tide',i===0?1.8:.7,opacity)
+    if(i===0||i===12||i===26)trace(d,'tide',7,.065)
+  }
+  for(let i=0;i<=59;i++){
+    const t=i/59
+    trace('M20 '+(617+65*t)+' C220 '+(622-105*t)+' 307 '+(245-110*t)+' 566 '+(379+74*t)+' S870 '+(310-132*t)+' 1010 '+(187-31*t),'undertow',.82,.14+.21*t)
+  }
+})()

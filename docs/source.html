@@ -1,7 +1,19 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>V-Phone · Source code</title><link rel="stylesheet" href="style.css">
-<style>h1,h2{font-size:clamp(20px,4vw,30px);overflow-wrap:anywhere;margin:40px 0 15px}pre{overflow:auto;padding:21px;font:14px/1.6 var(--mono);color:#bed6ff}a{color:var(--blue)}.wrap{padding-bottom:40px}.toc{display:flex;flex-wrap:wrap;gap:15px}</style>
-<main class="wrap"><div class="head"><a href="index.html#architecture">← Return to the architecture</a></div><div class="eyebrow">V-Phone</div><h1>Read the implementation</h1><div class="toc"><a href="#ledger">LEDGER</a><a href="#export">EXPORT</a><a href="#sql">SQL</a><a href="#run">RUN</a><a href="#tests">TESTS</a><a href="#infra">INFRA</a></div><section id="ledger"><h2>platform_data/ledger.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;V-Phone. One successful tender per order. Amounts are positive integer IDR.&quot;&quot;&quot;
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V-Phone · Source code</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=2">
+</head>
+<body class="reader">
+<main class="wrap">
+<div class="head"><a class="textlink" href="index.html#architecture">← Back to the portfolio</a></div>
+<div class="eyebrow">V-Phone &nbsp; / &nbsp; Source code</div>
+<h1>Inside the pipeline</h1>
+<p class="desc">Start with the ledger, then follow a payment through the export and the two revenue reports.</p>
+<nav class="toc" aria-label="Source sections"><a href="#ledger">Ledger</a><a href="#export">Export</a><a href="#sql">SQL</a><a href="#run">Benchmark</a><a href="#tests">Tests</a><a href="#infra">AWS design</a></nav><section id="ledger"><h2>How does a payment change the balance exactly once?</h2><div class="panel"><div class="row"><h3>platform_data/ledger.py</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/ledger.py" aria-label="View platform_data/ledger.py on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/ledger.py"><code>&quot;&quot;&quot;V-Phone. One successful tender per order. Amounts are positive integer IDR.&quot;&quot;&quot;
 import json
 import re
 import sqlite3
@@ -232,7 +244,7 @@ class RetryLab:
             self.dead.pop(mid)
             self.counts.pop(mid, None)
         return result
-</code></pre><h2>platform_data/checkout.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;Trusted checkout seam. Store operation IDs are persisted before dispatch.&quot;&quot;&quot;
+</code></pre></div><div class="panel"><div class="row"><h3>platform_data/checkout.py</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/checkout.py" aria-label="View platform_data/checkout.py on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/checkout.py"><code>&quot;&quot;&quot;Trusted checkout seam. Store operation IDs are persisted before dispatch.&quot;&quot;&quot;
 from .ledger import validate
 
 
@@ -245,7 +257,7 @@ def from_checkout(*, operation_id, order_id, sku, amount_idr, occurred_at,
     if error:
         raise ValueError(error)
     return event
-</code></pre></section><section id="export"><h2>platform_data/export.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;Immutable, bounded Parquet parts indexed by an ingestion sequence.&quot;&quot;&quot;
+</code></pre></div></section><section id="export"><h2>Which rows are safe to export?</h2><div class="panel"><div class="row"><h3>platform_data/export.py</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/export.py" aria-label="View platform_data/export.py on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/export.py"><code>&quot;&quot;&quot;Immutable, bounded Parquet parts indexed by an ingestion sequence.&quot;&quot;&quot;
 import os
 from pathlib import Path
 
@@ -284,7 +296,7 @@ def export(db, target, chunk=50000, after_write=None):
                 raise ValueError(&quot;Parquet round trip failed&quot;)
             db.execute(&quot;INSERT INTO exports VALUES (?,?,?)&quot;, (str(out), new, str(path)))
             total += len(rows)
-</code></pre></section><section id="sql"><h2>platform_data/daily.sql</h2><pre class="panel" tabindex="0"><code>-- One row per Jakarta posting day. Integer gross AOV rounded half up.
+</code></pre></div></section><section id="sql"><h2>When does a refund appear in each report?</h2><div class="panel"><div class="row"><h3>platform_data/daily.sql</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/daily.sql" aria-label="View platform_data/daily.sql on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/daily.sql"><code>-- One row per Jakarta posting day. Integer gross AOV rounded half up.
 WITH daily AS (
  SELECT day, COUNT(*) FILTER (WHERE event_type=&#x27;payment&#x27;) AS orders,
         SUM(CASE WHEN event_type=&#x27;payment&#x27; THEN amount_idr ELSE 0 END) AS gross_idr,
@@ -294,7 +306,7 @@ WITH daily AS (
 SELECT *, gross_idr-refunds_idr AS net_idr,
        (gross_idr + orders/2) / NULLIF(orders, 0) AS aov_idr
 FROM daily ORDER BY day;
-</code></pre><h2>platform_data/analytics.sql</h2><pre class="panel" tabindex="0"><code>-- One row per Jakarta posting day and product. Refunds post on their own day.
+</code></pre></div><div class="panel"><div class="row"><h3>platform_data/analytics.sql</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/analytics.sql" aria-label="View platform_data/analytics.sql on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/analytics.sql"><code>-- One row per Jakarta posting day and product. Refunds post on their own day.
 -- AOV uses gross payments. A refund-only group has no defined AOV.
 WITH facts AS (
  SELECT day, product,
@@ -309,7 +321,7 @@ SELECT day, product, SUM(paid) AS orders, SUM(gross) AS gross_idr,
 FROM facts
 GROUP BY day, product
 ORDER BY day, product;
-</code></pre><h2>platform_data/cohorts.sql</h2><pre class="panel" tabindex="0"><code>-- One row per purchase day. Aggregate refunds before joining to avoid fan-out.
+</code></pre></div><div class="panel"><div class="row"><h3>platform_data/cohorts.sql</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/cohorts.sql" aria-label="View platform_data/cohorts.sql on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/cohorts.sql"><code>-- One row per purchase day. Aggregate refunds before joining to avoid fan-out.
 WITH returned AS (
   SELECT payment_id, SUM(amount_idr) AS total
   FROM events WHERE event_type = &#x27;refund&#x27; GROUP BY payment_id
@@ -319,7 +331,7 @@ SELECT p.day, COUNT(*) AS orders, SUM(p.amount_idr) AS gross_idr,
        SUM(p.amount_idr - COALESCE(r.total, 0)) AS net_idr
 FROM events p LEFT JOIN returned r ON p.event_id = r.payment_id
 WHERE p.event_type = &#x27;payment&#x27; GROUP BY p.day ORDER BY p.day;
-</code></pre></section><section id="run"><h2>platform_data/run.py</h2><pre class="panel" tabindex="0"><code>&quot;&quot;&quot;Reproduce the evidence with python -m platform_data.run --rows 1000000.&quot;&quot;&quot;
+</code></pre></div></section><section id="run"><h2>How can I reproduce the numbers?</h2><div class="panel"><div class="row"><h3>platform_data/run.py</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/platform_data/run.py" aria-label="View platform_data/run.py on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="platform_data/run.py"><code>&quot;&quot;&quot;Reproduce the evidence with python -m platform_data.run --rows 1000000.&quot;&quot;&quot;
 import argparse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -504,7 +516,7 @@ if __name__ == &quot;__main__&quot;:
     parser.add_argument(&quot;--out&quot;, type=Path, default=Path(&quot;runs/smoke&quot;))
     args = parser.parse_args()
     run(args.rows, args.out)
-</code></pre></section><section id="tests"><h2>tests/test_pipeline.py</h2><pre class="panel" tabindex="0"><code>import json
+</code></pre></div></section><section id="tests"><h2>What happens when a request fails or repeats?</h2><div class="panel"><div class="row"><h3>tests/test_pipeline.py</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/tests/test_pipeline.py" aria-label="View tests/test_pipeline.py on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="tests/test_pipeline.py"><code>import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -850,7 +862,7 @@ def case(rule):
 
 for key in RULES:
     setattr(Pipeline, &quot;test_rule_&quot;+key, case(key))
-</code></pre></section><section id="infra"><h2>reference/queues.yaml</h2><pre class="panel" tabindex="0"><code>AWSTemplateFormatVersion: &#x27;2010-09-09&#x27;
+</code></pre></div></section><section id="infra"><h2>Which proposed resources have local templates?</h2><div class="panel"><div class="row"><h3>reference/queues.yaml</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/reference/queues.yaml" aria-label="View reference/queues.yaml on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="reference/queues.yaml"><code>AWSTemplateFormatVersion: &#x27;2010-09-09&#x27;
 Description: V-Phone reference queue boundary only. No application or public endpoint.
 Parameters:
   ConsumerArn:
@@ -941,7 +953,7 @@ Outputs:
     Value: !GetAtt Payments.Arn
   DeadLetterQueueArn:
     Value: !GetAtt DeadLetters.Arn
-</code></pre><h2>reference/storage.yaml</h2><pre class="panel" tabindex="0"><code>AWSTemplateFormatVersion: &#x27;2010-09-09&#x27;
+</code></pre></div><div class="panel"><div class="row"><h3>reference/storage.yaml</h3><a href="https://github.com/JBAndrew590/JBAndrew590.github.io/blob/main/reference/storage.yaml" aria-label="View reference/storage.yaml on GitHub">GitHub ↗</a></div><pre tabindex="0" aria-label="reference/storage.yaml"><code>AWSTemplateFormatVersion: &#x27;2010-09-09&#x27;
 Description: Private V-Phone object store and two unattached data access policies.
 Resources:
   Data:
@@ -1018,4 +1030,4 @@ Outputs:
     Value: !Ref PublisherPolicy
   ReportReadAccess:
     Value: !Ref QueryPolicy
-</code></pre></section></main></html>
+</code></pre></div></section></main></body></html>
