@@ -14,12 +14,12 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <link rel="preload" href="assets/SpaceGrotesk_700Bold.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="assets/Inter_400Regular.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <script defer src="stack.js"></script>
 <script defer src="evidence.js"></script>
-<script defer src="app.js"></script>
+<script defer src="app.js?v=2"></script>
 </head>
-<body id="top">
+<body id="top" class="home">
 <a class="skip" href="#main">Skip to content</a>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12H19M12 5l7 7-7 7"/></symbol>
@@ -27,55 +27,100 @@
 <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
 <symbol id="reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></symbol>
 <symbol id="git" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.18c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.03 1.77 2.7 1.26 3.36.97.1-.75.4-1.26.74-1.55-2.58-.3-5.28-1.29-5.28-5.74 0-1.27.45-2.31 1.19-3.12-.12-.3-.52-1.48.12-3.07 0 0 .98-.31 3.19 1.19a11 11 0 0 1 5.82 0c2.21-1.5 3.19-1.19 3.19-1.19.64 1.59.24 2.77.12 3.07a4.5 4.5 0 0 1 1.19 3.12c0 4.46-2.71 5.44-5.29 5.73.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+<symbol id="repeat" viewBox="0 0 24 24"><path d="m15 2 4 4-4 4M4 11V9a3 3 0 013-3h12M9 22l-4-4 4-4m11-1v2a3 3 0 01-3 3H5"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 2C9 4 6 5 3.5 5.5v6C3.5 16 7.5 20 12 22c4.5-2 8.5-6 8.5-10.5v-6C18 5 15 4 12 2Z"/><path d="m8.5 11.8 2.5 2.5 4.8-5"/></symbol>
+<symbol id="payment" viewBox="0 0 24 24"><rect x="1.8" y="4.5" width="20.4" height="15" rx="3"/><path d="M2 9h20M6 15h4"/></symbol>
+<symbol id="early" viewBox="0 0 24 24"><path d="M4 9a9 9 0 1 1-.3 6M3.3 3v6.3h6.3M12 7v5l3 2"/></symbol>
+<symbol id="ledgerIcon" viewBox="0 0 24 24"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21ZM9 8h6m-6 5h4"/></symbol>
+<symbol id="go" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="mini" viewBox="0 0 24 24"><path d="m2 17 6-6 4 3L21 5M15 5h6v6"/></symbol>
 </svg>
 <header><div class="wrap head">
 <a href="#top" class="brand" aria-label="JBA home"><img alt="" src="assets/mark.svg" width="32" height="32">JBA</a>
-<nav id="nav" aria-label="Main"><a href="#work">Work</a><a href="#evidence">Results</a><a href="#architecture">Architecture</a><a href="#notes">Notes</a><a href="#about">About</a></nav>
+<nav id="nav" aria-label="Main"><a href="#work">V-Phone</a><a href="#evidence">Results</a><a href="#architecture">Architecture</a><a href="#notes">Notes</a><a href="#about">About</a></nav>
 <a class="btn slim" href="Jonathan_Benito_Andrew.pdf" download>Résumé <svg class="ico" aria-hidden="true"><use href="#download"/></svg></a>
 <button id="menu" aria-label="Toggle navigation" aria-controls="nav" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/></svg></button>
 </div></header>
 <main id="main">
-<section class="wrap hero">
+<section class="hero" aria-labelledby="name">
+<div class="wrap hero-inner">
 <div class="intro">
 <p class="eyebrow">Cloud &amp; Data Engineering</p>
-<h1>Jonathan Benito<br>Andrew<span>.</span></h1>
-<p class="lead">I build data pipelines that keep sales reports accurate when checkout events arrive twice or out of order.</p>
-<div class="actions"><a class="btn primary" href="#work">Try V-Phone <svg class="ico down" aria-hidden="true"><use href="#arrow"/></svg></a>
-<a href="https://github.com/JBAndrew590/JBAndrew590.github.io" aria-label="GitHub repository for V-Phone" class="btn"><svg class="ico" aria-hidden="true"><use href="#git"/></svg>GitHub <svg class="ico small" aria-hidden="true"><use href="#out"/></svg></a></div>
-<p class="proof"><span>V-Phone</span> Three confirmations. One refund.<br><strong>Rp 7,999,000 net</strong> from one Rp&nbsp;8,499,000 sale.</p>
+<h1 id="name">Jonathan Benito<br><span>Andrew.</span></h1>
+<p class="lead">I build data pipelines that count a sale <strong>once</strong>, even when checkout sends it three times.</p>
+<div class="actions">
+<a class="btn primary" href="#work">Try V-Phone <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg></a>
+<a href="https://github.com/JBAndrew590/JBAndrew590.github.io" aria-label="View code on GitHub" class="btn secondary"><svg class="ico" aria-hidden="true"><use href="#git"/></svg> View code</a></div>
+<a href="#about" class="availability"><i></i>Open to internships and junior roles <svg class="ico" aria-hidden="true"><use href="#go"/></svg></a>
 </div>
-<figure class="hero-art">
-<svg id="stack" viewBox="0 0 660 540" role="img" aria-label="Exploded view of three data layers. Deliveries, ledger, and reports.">
+<figure class="scene" aria-label="V-Phone receipt example">
+<svg viewBox="0 0 1000 680" class="currents" aria-hidden="true" focusable="false">
 <defs>
-<radialGradient id="falloff"><stop offset=".42" stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>
-<mask id="fade"><ellipse cx="330" cy="290" rx="430" ry="268" fill="url(#falloff)"/></mask>
-<linearGradient id="glass" x2=".94" y2=".5"><stop stop-color="#3bbaff"/><stop offset=".26" stop-color="#2569fb"/><stop offset=".58" stop-color="#1240c7"/><stop offset="1" stop-color="#428dff"/></linearGradient>
-<linearGradient id="inner" x2="0" y2="1"><stop stop-color="#0d1e78"/><stop offset=".53" stop-color="#08256b"/><stop offset="1" stop-color="#266af3"/></linearGradient>
-<linearGradient id="side"><stop stop-color="#0831af"/><stop offset=".46" stop-color="#1670ff"/><stop offset=".5" stop-color="#6cd8ff"/><stop offset=".52" stop-color="#163bda"/><stop offset=".95" stop-color="#061d7e"/><stop offset="1" stop-color="#2277f9"/></linearGradient>
-<linearGradient id="drum"><stop stop-color="#cbeeff"/><stop offset=".32" stop-color="#71d3ff"/><stop offset="1" stop-color="#3188ff"/></linearGradient>
-<linearGradient id="vertical" x2="0" y2="1"><stop stop-color="#2583ff"/><stop offset=".6" stop-color="#107aff"/><stop offset="1" stop-color="#8afeff"/></linearGradient>
-<filter id="soft" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="22"/></filter>
-<filter id="blur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="3"/></filter>
+<linearGradient id="tide" x1="0" x2="1" y1="0.5" y2="0.5"><stop stop-color="#2147f7" stop-opacity="0"/><stop offset=".18" stop-color="#386aff" stop-opacity=".6"/><stop offset=".38" stop-color="#4acfff"/><stop offset=".50" stop-color="#3846ff"/><stop offset=".68" stop-color="#507dff"/><stop offset=".8" stop-color="#8edfff"/><stop offset="1" stop-color="#422cec" stop-opacity="0"/></linearGradient>
+<linearGradient id="undertow"><stop stop-color="#4927ff" stop-opacity="0"/><stop offset=".22" stop-color="#425cff"/><stop offset=".47" stop-color="#4586ff"/><stop offset=".74" stop-color="#7342ff"/><stop offset="1" stop-color="#707dff" stop-opacity="0"/></linearGradient>
 </defs>
+<g id="waves" fill="none"></g>
 </svg>
-</figure></section>
+<div class="composition" aria-hidden="true">
+<div class="phone">
+<div class="hardware"></div>
+<div class="screen">
+<div class="phone-top"><span>10:00</span><i></i>
+<svg viewBox="0 0 44 12" width="44" fill="currentColor">
+<path d="M0 7h2v3H0zm3-2h2v5H3zm3-2h2v7H6zm3-2h2v9H9z"/>
+<path d="M14 4q6-5.6 12 0l-1.5 1.6q-4.5-4-9 0zm2.5 3q3.5-3.7 7 0l-1.6 1.5q-1.9-2.1-3.8 0zm2.3 2.4q1.2-1.4 2.4 0L20 11Z"/>
+<rect x="29" y="2.5" width="13" height="7" rx="1.6" fill="none" stroke="currentColor"/><rect x="30.5" y="4" width="10" height="4" rx=".7"/><path d="M43 5h1v2h-1z"/></svg>
+</div>
+<div class="wordmark"><svg viewBox="0 0 27 23"><path fill="#83deff" d="M0 2h7l6.5 11L20 2h7L14 23h-1Z"/><path fill="#408bff" d="m.2 2 7 0 6.5 11-3.6 5.3Z"/></svg>V-Phone</div>
+<div class="seal"><svg class="ico" aria-hidden="true"><use href="#tick"/></svg></div>
+<div class="paid">Payment received</div>
+<div class="amount">Rp 8,499,000</div>
+<div class="receipt">
+<div>Order <b>O-1 · Orbit</b></div>
+<div>Payment <b>01 Jul 2026</b></div>
+<div>Refund <b>03 Jul 2026</b></div>
+<div>Refund amount <b>−Rp 500,000</b></div>
+</div>
+<div class="barcode"></div>
+<i class="handle"></i>
+</div>
+</div>
+<div class="bubble copies"><span><svg class="ico" aria-hidden="true"><use href="#repeat"/></svg></span><div><b>2 replays ignored</b><small>One payment recorded</small></div></div>
+<div class="bubble settled"><span><svg class="ico" aria-hidden="true"><use href="#shield"/></svg></span><div><small>Net sales</small><b>Rp 7,999,000</b></div></div>
+</div>
+<figcaption class="sr">One Rp 8,499,000 sale, three confirmations. Two replays added nothing. A Rp 500,000 refund two days later leaves Rp 7,999,000 in net sales. A simulated order from my analytics project.</figcaption>
+</figure>
+</div>
+</section>
+<div class="proof-strip">
+<div class="wrap summary-strip" role="group" aria-label="Local benchmark with synthetic data">
+<div><svg class="ico" aria-hidden="true"><use href="#payment"/></svg><div><b id="fastPayments">1,000,000</b>Synthetic payments</div></div>
+<div><svg class="ico" aria-hidden="true"><use href="#repeat"/></svg><div><b id="fastReplays">20,000</b>Replays ignored</div></div>
+<div><svg class="ico" aria-hidden="true"><use href="#early"/></svg><div><b id="fastRecovered">4,000</b>Early refunds recovered</div></div>
+<a href="#evidence"><svg class="ico" aria-hidden="true"><use href="#shield"/></svg><div><b>Rp 0</b>Duplicate revenue</div><svg class="ico" aria-hidden="true"><use href="#arrow"/></svg></a>
+</div>
+</div>
 
 <section class="wrap section" id="work">
-<div class="eyebrow">Featured project</div>
-<div class="row title"><h2>V-Phone <span>Payment pipeline</span></h2><a class="textlink" href="#evidence">Benchmark results <svg class="ico down"><use href="#arrow"/></svg></a></div>
-<p class="desc">I keyed each sale by payment ID. In one million synthetic sales, <strong>20,000 replays added Rp&nbsp;0.</strong></p>
+<div class="eyebrow">V-Phone &nbsp; / &nbsp; Payment pipeline</div>
+<div class="row title"><h2>One sale. Three confirmations.</h2><a class="textlink" href="#evidence">Benchmark results <svg class="ico down"><use href="#arrow"/></svg></a></div>
+<p class="desc">A shopper pays Rp 8,499,000. The store sends the confirmation three times and refunds Rp 500,000 two days later. <strong>How much counts as revenue?</strong></p>
 <div class="demo panel">
-<div class="row toolbar"><div class="caption"><i></i>Browser simulation</div><button class="plain" id="resetDemo"><svg class="ico"><use href="#reset"/></svg>Reset</button></div>
+<div class="row toolbar"><div class="caption"><i></i>Browser simulation</div><div class="tool-actions"><button class="plain" id="example">Run full example <svg class="ico" aria-hidden="true"><use href="#arrow"/></svg></button><button class="plain" id="resetDemo"><svg class="ico" aria-hidden="true"><use href="#reset"/></svg>Reset</button></div></div>
 <div class="split"><div class="controls">
-<h3>What should the store report?</h3><p>The shopper paid once. Replay the confirmation twice, then send a Rp 500,000 refund dated two days later.</p>
+<h3>Test the ledger</h3><p>Replay the payment twice, then send the refund. Watch the two totals as each message arrives.</p>
+<ol class="steps" aria-label="Example progress"><li>Paid</li><li id="stepCopy">2 replays</li><li id="stepRefund">Refunded</li></ol>
 <div class="actions"><button class="btn primary" id="pay">Replay payment</button><button class="btn" id="refund">Send late refund</button></div>
 <div class="actions minor"><button id="conflict">Change amount</button><button id="over">Over-refund</button></div>
 </div>
 <div class="monitor">
-<div class="caption">Order O-1 · Net revenue · IDR</div><div class="balance" id="total">Rp 8,499,000</div>
+<div class="caption">Order O-1 · Net revenue · IDR</div><div class="balance" id="total" tabindex="-1" aria-describedby="difference">Rp 8,499,000</div>
+<div class="compare"><span>If replays counted</span><span id="naive"></span></div>
+<div id="difference"></div>
 <div class="counters"><div><b id="arrivals">1</b>Deliveries</div><div><b id="accepted">1</b>Accepted</div><div><b id="replays">0</b>Replays</div><div><b id="pending">0</b>Batch pending</div></div>
 </div></div>
-<p id="explain" role="status"></p>
+<div class="explanation"><svg class="ico" aria-hidden="true"><use href="#ledgerIcon"/></svg><p id="explain" role="status"></p></div>
 <details id="trail"><summary>Delivery log <span id="logCount"></span></summary><div class="scroll" tabindex="0" role="region" aria-label="Delivery history"><table><thead><tr><th>Delivery</th><th>Event</th><th>Outcome</th><th>Change · IDR</th></tr></thead><tbody id="log"></tbody></table></div></details>
 <div class="batch">
 <div><h3>Break a mixed batch</h3><p>Payments P-2 and P-3 have a separate balance. Only the failed message should retry.</p></div>
@@ -84,21 +129,22 @@
 <ol id="batchLog" aria-label="Batch attempts"></ol>
 </div>
 </div>
-<p class="subtle">I built this analytics companion in Python, SQLite, SQL and PyArrow. The browser uses the same sample events. No store or cloud service is connected.</p>
+<p class="subtle">I use the payment or refund ID to recognize a replay. The second total shows what would happen if every copy counted. Both totals exclude rejected events and the separate batch. This browser simulation uses the same fixtures as my Python, SQLite, SQL and PyArrow implementation. No store or cloud service is connected.</p>
 <div class="refs"><a href="source.html#ledger">Ledger code</a><a href="source.html#tests">Failure tests</a><a href="source.html#sql">SQL models</a><a href="results.json">Run report</a><a href="example.json">Sample events</a></div>
 </section>
 
 <section class="wrap section" id="evidence">
-<div class="eyebrow">Measured locally</div>
-<div class="row title"><h2>Inside the run</h2><a class="textlink" href="results.json" download>Results JSON <svg class="ico"><use href="#download"/></svg></a></div>
+<div class="eyebrow">Benchmark &nbsp; / &nbsp; Measured locally</div>
+<div class="row title"><h2>Inside a million payments</h2><a class="textlink" href="results.json" download>Results JSON <svg class="ico" aria-hidden="true"><use href="#download"/></svg></a></div>
 <div class="metrics"><div><b id="attemptCount"></b>Delivery attempts</div><div><b id="factCount"></b>Accepted events</div><div><b id="dupCount"></b>Replays ignored</div><div><b id="rejectCount"></b>Invalid or conflicting</div></div>
 <div class="charts">
 <article class="panel"><div class="row"><h3>Paid orders</h3><label><span class="sr">Product</span><select id="product"><option value="">All models</option><option>Orbit</option><option>Lumen</option><option>Nova</option><option>Atlas</option></select></label></div>
 <p id="chartSub"></p><div id="chart" role="img"></div><div class="axis"><span>01 Jul</span><span>14 Jul</span><span>28 Jul</span></div>
+<div class="scrubber"><label for="day"><span id="dateLabel"></span><strong id="dayValue"></strong></label><input id="day" min="1" max="28" type="range" value="18" aria-label="Inspect day in July 2026"></div>
 <details><summary>Daily totals</summary><div class="scroll" tabindex="0" role="region" aria-label="Daily paid orders"><table><thead><tr><th>July 2026 · WIB</th><th>Orders</th><th>Gross IDR</th></tr></thead><tbody id="daily"></tbody></table></div></details>
 </article>
 <article class="panel"><h3>CSV vs. Parquet</h3><p>Median query time · five warm runs each</p>
-<div id="formats"></div>
+<div id="formats"></div><p id="advantage"></p>
 <details><summary>How I measured it</summary><p>With two PyArrow CPU threads, I read three columns, filtered for Orbit payments and summed their value. I alternated formats after one warm-up each and kept the OS cache warm. Both returned the same total.</p><p>The comparison uses one CSV and 21 compressed Parquet files on a local Linux machine. File sizes measure storage. These timings do not predict Athena cost or latency.</p><p id="timings"></p><a class="textlink" href="source.html#run">Inspect the measurement code →</a></details>
 </article></div>
 <div class="recon">
@@ -115,7 +161,21 @@
 <div class="eyebrow">Architecture</div>
 <div class="row title"><h2>Follow a payment</h2><div class="toggle"><button aria-pressed="true" id="local">Local build</button><button aria-pressed="false" id="cloud">AWS design</button></div></div>
 <p id="context" class="desc"></p>
-<div class="flow" id="stages"></div><div class="stage panel" id="stage" aria-live="polite"></div>
+<div class="flow" id="stages"></div><div class="stage-group panel"><figure class="stack-art">
+<svg id="stack" viewBox="0 0 660 540" role="img" aria-label="Exploded view of three data layers. Deliveries, ledger, and reports.">
+<defs>
+<radialGradient id="falloff"><stop offset=".42" stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>
+<mask id="fade"><ellipse cx="330" cy="290" rx="430" ry="268" fill="url(#falloff)"/></mask>
+<linearGradient id="glass" x2=".94" y2=".5"><stop stop-color="#3bbaff"/><stop offset=".26" stop-color="#2569fb"/><stop offset=".58" stop-color="#1240c7"/><stop offset="1" stop-color="#428dff"/></linearGradient>
+<linearGradient id="inner" x2="0" y2="1"><stop stop-color="#0d1e78"/><stop offset=".53" stop-color="#08256b"/><stop offset="1" stop-color="#266af3"/></linearGradient>
+<linearGradient id="side"><stop stop-color="#0831af"/><stop offset=".46" stop-color="#1670ff"/><stop offset=".5" stop-color="#6cd8ff"/><stop offset=".52" stop-color="#163bda"/><stop offset=".95" stop-color="#061d7e"/><stop offset="1" stop-color="#2277f9"/></linearGradient>
+<linearGradient id="drum"><stop stop-color="#cbeeff"/><stop offset=".32" stop-color="#71d3ff"/><stop offset="1" stop-color="#3188ff"/></linearGradient>
+<linearGradient id="vertical" x2="0" y2="1"><stop stop-color="#2583ff"/><stop offset=".6" stop-color="#107aff"/><stop offset="1" stop-color="#8afeff"/></linearGradient>
+<filter id="soft" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="22"/></filter>
+<filter id="blur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="3"/></filter>
+</defs>
+</svg>
+</figure><div class="stage" id="stage" aria-live="polite"></div></div>
 </section>
 
 <section class="wrap section" id="notes">
@@ -127,15 +187,15 @@
 
 <section class="wrap section" id="more">
 <div class="eyebrow">More projects</div>
-<a class="project" href="https://github.com/JBAndrew590/reliefgrid/blob/main/apps/api/reliefgrid/benchmark.py"><div><h3>ReliefGrid</h3><p>Compare query plans for nearby supplies, urgent requests and expiring inventory.</p></div><span>Python · PostgreSQL · PostGIS</span><svg class="ico"><use href="#out"/></svg></a>
-<a class="project" href="https://github.com/JBAndrew590/AI-Mechanical-3D-Generator/blob/main/demo.py"><div><h3>Mechanical modeling bridge</h3><p>Turn dimensional instructions into an editable 33-part motor assembly in Blender.</p></div><span>Python · Blender</span><svg class="ico"><use href="#out"/></svg></a>
+<a class="project" href="https://github.com/JBAndrew590/reliefgrid/blob/main/apps/api/reliefgrid/benchmark.py"><div><h3>ReliefGrid</h3><p>Compare query plans for nearby supplies, urgent requests and expiring inventory.</p></div><span>Python · PostgreSQL · PostGIS</span><svg class="ico" aria-hidden="true"><use href="#out"/></svg></a>
+<a class="project" href="https://github.com/JBAndrew590/AI-Mechanical-3D-Generator/blob/main/demo.py"><div><h3>Mechanical modeling bridge</h3><p>Turn dimensional instructions into an editable 33-part motor assembly in Blender.</p></div><span>Python · Blender</span><svg class="ico" aria-hidden="true"><use href="#out"/></svg></a>
 </section>
 
 <section class="wrap section" id="about">
 <div class="eyebrow">About me</div><h2>Jonathan Benito Andrew</h2>
 <p class="lead">I’m a computer science student looking for cloud and data engineering internships and junior roles. I use Python and SQL to investigate how systems behave when data arrives late, twice, or out of order.</p>
 <p class="desc">I’m studying for AWS Certified Data Engineer – Associate. V-Phone is where I test those ideas locally.</p>
-<div class="actions"><a class="btn primary" href="https://github.com/JBAndrew590">GitHub profile <svg class="ico"><use href="#out"/></svg></a><a class="btn" href="Jonathan_Benito_Andrew.pdf" download>Download résumé <svg class="ico"><use href="#download"/></svg></a><a class="textlink" href="resume.html">Read résumé online →</a></div>
+<div class="actions"><a class="btn primary" href="https://github.com/JBAndrew590">GitHub profile <svg class="ico" aria-hidden="true"><use href="#out"/></svg></a><a class="btn" href="Jonathan_Benito_Andrew.pdf" download>Download résumé <svg class="ico" aria-hidden="true"><use href="#download"/></svg></a><a class="textlink" href="resume.html">Read résumé online →</a></div>
 </section>
 </main>
 <footer class="wrap row"><span>© 2026 Jonathan Benito Andrew</span><a href="#top">Back to top ↑</a></footer>

@@ -4,6 +4,12 @@
 
 [**Open the interactive portfolio**](https://jbandrew590.github.io/) · [Résumé](https://jbandrew590.github.io/Jonathan_Benito_Andrew.pdf) · [Ledger](platform_data/ledger.py) · [Tests](tests/test_pipeline.py) · [SQL](platform_data/analytics.sql) · [Measured run](docs/results.json) · [Cloud design](https://jbandrew590.github.io/reference.html) · [Release](RELEASE.md)
 
+## Check the result in one minute
+
+Select **Try V-Phone → Run full example**. Read the delivery log from the bottom up. Treating every confirmation as a new payment would put **Rp 24,997,000** on the report after one refund. The ledger shows **Rp 7,999,000**. The **Rp 16,998,000** difference comes from the two copies of the original payment. Reset to try individual deliveries, or send the refund first. The example button completes only the steps still missing.
+
+In **Results**, select a model and drag the day slider or use the arrow keys to inspect daily orders and gross sales. The revenue reconciliation below the chart always covers all models and all 30 posting dates.
+
 ## Five-minute review
 
 1. Open [V-Phone](https://jbandrew590.github.io/) or run the local server below. Click **Try V-Phone**, then **Replay payment** twice. One of three deliveries created revenue.

@@ -19,17 +19,47 @@ function toggleMenu(open){
   menu.setAttribute('aria-expanded',String(open))
   nav.classList.toggle('open',open)
 }
-menu.onclick=()=>toggleMenu(menu.getAttribute('aria-expanded')!=='true')
+menu.onclick=()=>{
+  const open=menu.getAttribute('aria-expanded')!=='true'
+  toggleMenu(open)
+  if(open)nav.querySelector('a').focus({preventScroll:true})
+}
 nav.onclick=()=>toggleMenu(false)
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape' && nav.classList.contains('open')){toggleMenu(false);menu.focus()}
 })
 
+// Keep deep links and in-page navigation in sync, including keyboard navigation.
+nav.addEventListener('focusout', e=>{
+  if(!nav.contains(e.relatedTarget) && e.relatedTarget!==menu) toggleMenu(false)
+})
+document.addEventListener('click',e=>{
+  if(!e.target.closest('header'))toggleMenu(false)
+})
+const navLinks = Array.from(nav.querySelectorAll('a'))
+function markSection(){
+  const current=navLinks.filter(link=>document.querySelector(link.hash).getBoundingClientRect().top<=150).pop()
+  const last=window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-3
+  navLinks.forEach(link=>{
+    if(last?link.hash==='#about':link===current)link.setAttribute('aria-current','location')
+    else link.removeAttribute('aria-current')
+  })
+}
+let framePending=false
+window.addEventListener('scroll',()=>{
+  if(!framePending){
+    framePending=true
+    requestAnimationFrame(()=>{markSection();framePending=false})
+  }
+},{passive:true})
+window.addEventListener('load',markSection)
+window.addEventListener('resize',markSection)
+
 // Closed fixture set only. The Python ledger is the transactional implementation.
 const [payment,refund]=window.fixture
 const sibling={...payment,event_id:'P-2',order_id:'O-2',amount_idr:6299000,product:'Lumen'}
 const failed={...payment,event_id:'P-3',order_id:'O-3',amount_idr:4899000,product:'Nova'}
-let ledger,deliveries,replays,dead,batchRan,net
+let ledger,deliveries,replays,dead,batchRan,net,paymentCopies,refundCopies
 function record(event) {
   let delta=0
   let status
@@ -37,6 +67,8 @@ function record(event) {
     status='Conflict isolated'
   } else if(ledger.has(event.event_id)){
     replays++
+    if(event.event_type==='payment') paymentCopies++
+    else refundCopies++
     status='Replay ignored'
   } else if(event.event_type==='refund' && event.amount_idr>net){
     status='Over-refund rejected'
@@ -56,6 +88,22 @@ function render(note){
   set('replays',fmt(replays))
   set('pending',dead?1:0)
   set('total','Rp '+fmt(net))
+  const naive=net+paymentCopies*payment.amount_idr-refundCopies*refund.amount_idr
+  set('naive','Rp '+fmt(naive))
+  const gap=naive-net
+  set('difference',gap===0?'':(gap>0?'Overstated':'Understated')+' by Rp '+fmt(Math.abs(gap)))
+  byId('naive').parentElement.classList.toggle('different',naive!==net)
+  const refunded=ledger.has(refund.event_id)
+  const replayed=paymentCopies>=2
+  set('stepCopy',paymentCopies===0?'Replay twice':fmt(paymentCopies)+(paymentCopies===1?' replay':' replays'))
+  set('stepRefund',refunded?'Refunded':'Refund')
+  byId('stepCopy').classList.toggle('reached',replayed)
+  byId('stepRefund').classList.toggle('reached',refunded)
+  const done=refunded&&replayed
+  const example=byId('example')
+  example.firstChild.nodeValue=done?'Example complete':replayed||refunded||paymentCopies?'Finish example ':'Run full example '
+  example.querySelector('svg').style.display=done?'none':''
+  example.disabled=done
   set('logCount',deliveries>100?'Latest 100':String(deliveries))
   set('explain',note)
   set('refund',ledger.has(refund.event_id)?'Replay refund':'Send late refund')
@@ -66,16 +114,28 @@ function reset(){
   ledger=new Map()
   byId('batchLog').replaceChildren()
   set('batchResult','')
-  deliveries=replays=net=0
+  deliveries=replays=net=paymentCopies=refundCopies=0
   dead=batchRan=false
   byId('log').replaceChildren()
   byId('trail').open=false
   record(payment)
   render('P-1 was recorded once. Try sending the same payment again.')
 }
+// Complete just the missing steps. Never clear a visitor's existing audit trail.
+byId('example').onclick=()=>{
+  while(paymentCopies<2) record(payment)
+  if(!ledger.has(refund.event_id)) record(refund)
+  render('Duplicate payments added Rp 0. One refund removed Rp 500,000. The ledger now shows Rp '+fmt(net)+'.')
+  byId('trail').open=true
+  const outcome=byId('total')
+  outcome.focus({preventScroll:true})
+  if(outcome.getBoundingClientRect().bottom>window.innerHeight-125){
+    outcome.scrollIntoView({block:'center'})
+  }
+}
 byId('pay').onclick=()=>{
   record(payment)
-  render('The delivery ID changed. Payment P-1 was already recorded, so revenue stayed the same.')
+  render('The delivery ID changed, but payment P-1 was already recorded. This replay added Rp 0.')
 }
 byId('refund').onclick=()=>{
   const seen=ledger.has(refund.event_id)
@@ -122,7 +182,8 @@ byId('resetDemo').onclick=reset
 reset()
 
 const run=window.evidence, counts=run.statuses
-for(const [id,n] of Object.entries({attemptCount:run.arrivals,factCount:counts.accepted,
+for(const [id,n] of Object.entries({fastPayments:run.payments,fastReplays:counts.duplicate,fastRecovered:run.recovered,
+    attemptCount:run.arrivals,factCount:counts.accepted,
     dupCount:counts.duplicate,rejectCount:counts.invalid+counts.conflict,
     gross:run.gross_idr,returned:run.refunds_idr,net:run.net_idr})){
   set(id,n==null?'Unavailable':fmt(n))
@@ -134,6 +195,29 @@ for(const d of run.daily){
   const cohort=run.cohorts.find(c=>c.day===d.day)
   byId('comparison').append(row([d.day,fmt(d.orders),fmt(d.gross_idr),fmt(d.refunds_idr),
     d.aov_idr==null?'N/A':fmt(d.aov_idr),fmt(d.net_idr),cohort?fmt(cohort.net_idr):'N/A']))
+}
+const scrubber=byId('day'), plot=byId('chart')
+let dailyPoints=[]
+function inspectDay(position){
+  const [day,d]=dailyPoints[position]
+  scrubber.value=String(position+1)
+  const label='Jul '+Number(day.slice(-2))+' · '+fmt(d.paid)+' orders'
+  set('dateLabel',label)
+  set('dayValue','Gross Rp '+fmt(d.gross))
+  scrubber.setAttribute('aria-valuetext',label+' · gross Rp '+fmt(d.gross))
+  const old=plot.querySelector('.selected')
+  if(old) old.classList.remove('selected')
+  plot.children[position].classList.add('selected')
+}
+scrubber.oninput=()=>inspectDay(Number(scrubber.value)-1)
+plot.addEventListener('pointermove',event=>{
+  if(event.pointerType==='mouse')readPosition(event)
+})
+plot.addEventListener('click',readPosition)
+function readPosition(event){
+  const rect=plot.getBoundingClientRect()
+  const n=Math.floor((event.clientX-rect.left)/rect.width*dailyPoints.length)
+  inspectDay(Math.max(0,Math.min(dailyPoints.length-1,n)))
 }
 function chart(){
   const model=byId('product').value
@@ -157,6 +241,9 @@ function chart(){
     graph.append(bar)
     byId('daily').append(row([day,fmt(d.paid),fmt(d.gross)]))
   }
+  dailyPoints=Array.from(days.entries())
+  scrubber.max=String(dailyPoints.length)
+  inspectDay(Number(scrubber.value)-1)
   const text=fmt(total)+' orders · peak '+fmt(max)+' in a day'
   set('chartSub',text)
   graph.setAttribute('aria-label','Daily paid orders for '+(model||'all models')+' in July 2026. '+text+'. Daily totals follow.')
@@ -164,6 +251,8 @@ function chart(){
 byId('product').onchange=chart
 chart()
 const bench=window.evidence.benchmark
+const reduction=100*(1-bench.parquet.median_ms/bench.csv.median_ms)
+set('advantage','Parquet took '+reduction.toFixed(1)+'% less time for the same Orbit sales total in this local test. Both queries read three columns.')
 set('timings','CSV (ms) '+bench.csv.ms.join(' / ')+'. Parquet (ms) '+bench.parquet.ms.join(' / ')+'. Both sums were Rp '+fmt(bench.orbit_payment_sum_idr)+'.')
 for (const key of ['csv','parquet']){
   const r=bench[key]
